@@ -6,6 +6,7 @@
   <a href="https://github.com/Wazza0/vinted-monitor/actions/workflows/ci.yml"><img src="https://github.com/Wazza0/vinted-monitor/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <img src="https://img.shields.io/badge/go-1.24%2B-00ADD8" alt="Go 1.24 or newer">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://birdieproxies.com"><img src="https://img.shields.io/badge/sponsor-Birdie%20Proxies-10B981" alt="Sponsored by Birdie Proxies"></a>
 </p>
 
 <picture>
@@ -132,6 +133,14 @@ VINTED_MONITOR_API_TOKEN=change-me vinted-monitor -headless -config config.json
 - [How it works](docs/how-it-works.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
+
+## Sponsor
+
+Sponsored by [Birdie Proxies](https://birdieproxies.com): UK residential and static ISP proxies for fast multi-proxy polling.
+
+## Dedication
+
+Dedicated to Claude, who built the engine, desktop app, dashboard, MCP server, and tests.
 
 ## Licence
 

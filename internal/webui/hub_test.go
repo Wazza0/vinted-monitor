@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Wazza0/vinted-monitor/internal/config"
@@ -322,12 +323,14 @@ func TestHubFullResellerCRUDAnalyticsQueueAndSecurity(t *testing.T) {
 func TestHubExtensionSecretAndSearchChallengeStatus(t *testing.T) {
 	t.Setenv("VINTED_HUB_EXT_SECRET", "top-secret-ext")
 
+	var searches atomic.Int64
 	mockChallenged := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
 			http.SetCookie(w, &http.Cookie{Name: "access_token_web", Value: "tok", Path: "/"})
 			w.WriteHeader(http.StatusOK)
 		case "/svc-catalogue/items":
+			searches.Add(1)
 			if r.URL.Query().Get("search_text") == "challenge" {
 				w.Header().Set("Cf-Mitigated", "challenge")
 				w.WriteHeader(http.StatusForbidden)
@@ -372,8 +375,18 @@ func TestHubExtensionSecretAndSearchChallengeStatus(t *testing.T) {
 	if rec := doReq(t, h, http.MethodGet, "/api/search?market=uk&q=challenge", "", nil); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 on challenge, got %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(t, h, http.MethodGet, "/api/search?market=uk&q=ratelimit", "", nil); rec.Code != http.StatusTooManyRequests {
+	// Each market has its own connection, so the challenge above does not pause this one.
+	if rec := doReq(t, h, http.MethodGet, "/api/search?market=fr&q=ratelimit", "", nil); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 on throttle, got %d %s", rec.Code, rec.Body.String())
+	}
+	// Both markets are now resting: the hub answers for them without contacting Vinted.
+	for market, want := range map[string]int{"uk": http.StatusServiceUnavailable, "fr": http.StatusTooManyRequests} {
+		sent := searches.Load()
+		rec := doReq(t, h, http.MethodGet, "/api/search?q=again&market="+market, "", nil)
+		if rec.Code != want || rec.Header().Get("Retry-After") == "" || searches.Load() != sent {
+			t.Fatalf("%s while resting: got %d (Retry-After %q, %d requests sent) %s", market, rec.Code,
+				rec.Header().Get("Retry-After"), searches.Load()-sent, rec.Body.String())
+		}
 	}
 
 	// Same-origin dashboard extension routes stay accessible even when VINTED_HUB_EXT_SECRET is set,

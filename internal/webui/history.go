@@ -23,7 +23,13 @@ type MatchRecord struct {
 	Currency   string    `json:"currency"`
 	Brand      string    `json:"brand,omitempty"`
 	Details    string    `json:"details,omitempty"`
+	Size       string    `json:"size,omitempty"`
+	Condition  string    `json:"condition,omitempty"`
 	Seller     string    `json:"seller,omitempty"`
+	SellerID   int64     `json:"seller_id,omitempty"`
+	Business   bool      `json:"business,omitempty"`
+	ServiceFee string    `json:"service_fee,omitempty"`
+	PhotoCount int       `json:"photo_count,omitempty"`
 	URL        string    `json:"url"`
 	ImageURL   string    `json:"image_url,omitempty"`
 	Promoted   bool      `json:"promoted"`
@@ -61,6 +67,7 @@ func (h *History) Emit(ev monitor.Event) {
 	if h == nil {
 		return
 	}
+	size, condition := ev.Item.SizeAndCondition()
 	rec := MatchRecord{
 		Watch:      ev.Watch,
 		Market:     ev.Market,
@@ -71,8 +78,14 @@ func (h *History) Emit(ev monitor.Event) {
 		TotalPrice: ev.Item.TotalItemPrice.Amount,
 		Currency:   ev.Item.Price.CurrencyCode,
 		Brand:      ev.Item.ItemBox.FirstLine,
-		Details:    ev.Item.ItemBox.SecondLine,
+		Details:    ev.Item.Details(),
+		Size:       size,
+		Condition:  condition,
 		Seller:     ev.Item.User.Login,
+		SellerID:   ev.Item.User.ID,
+		Business:   ev.Item.User.Business,
+		ServiceFee: ev.Item.ServiceFee.Amount,
+		PhotoCount: len(ev.Item.Photos),
 		URL:        ev.ItemURL,
 		ImageURL:   ev.Item.ImageURL(),
 		Promoted:   ev.Item.Promoted,

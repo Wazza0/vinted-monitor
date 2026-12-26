@@ -327,6 +327,7 @@ func TestAdaptivePerPageLifecycle(t *testing.T) {
 
 func TestRunnerStatusTelemetryAndCooldown(t *testing.T) {
 	var mode atomic.Int32 // 0=ok, 1=429+Retry-After, 2=challenge
+	var requests atomic.Int32
 	const okBody = `{"items":[{"id":10,"title":"Nike Cap","url":"/items/10","price":{"amount":"12.00","currency_code":"GBP"},"item_box":{"first_line":"Nike"}}]}`
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -334,6 +335,7 @@ func TestRunnerStatusTelemetryAndCooldown(t *testing.T) {
 		case "/":
 			w.WriteHeader(http.StatusOK)
 		case "/svc-catalogue/items":
+			requests.Add(1)
 			switch mode.Load() {
 			case 0:
 				time.Sleep(15 * time.Millisecond)
@@ -368,14 +370,15 @@ func TestRunnerStatusTelemetryAndCooldown(t *testing.T) {
 	cfg.ApplyDefaults()
 
 	emitter := &captureEmitter{}
-	runner, err := NewRunner(cfg, emitter, nil, func(m vinted.Market) (*vinted.Client, error) {
+	factory := func(m vinted.Market) (*vinted.Client, error) {
 		return vinted.NewClient(vinted.ClientConfig{
 			Market:     m,
 			WebBaseURL: srv.URL,
 			APIBaseURL: srv.URL,
 			HTTPClient: srv.Client(),
 		})
-	})
+	}
+	runner, err := NewRunner(cfg, emitter, nil, factory)
 	if err != nil {
 		t.Fatalf("new runner: %v", err)
 	}
@@ -411,8 +414,21 @@ func TestRunnerStatusTelemetryAndCooldown(t *testing.T) {
 		t.Fatalf("unexpected throttled status: %+v", st)
 	}
 
-	// Poll 3 via runFeed loop: challenge -> challenge status + CooldownUntil set
+	// Polling again inside the Retry-After window sends nothing and keeps the status.
+	sent := requests.Load()
+	if err := runner.RunOnce(context.Background()); err == nil {
+		t.Fatal("expected the feed to hold until Retry-After passes")
+	}
+	st = runner.Status()[0]
+	if requests.Load() != sent || st.PollCount != 2 || st.LastStatus != "throttled" || st.CooldownUntil == nil {
+		t.Fatalf("expected no request during Retry-After, sent %d more: %+v", requests.Load()-sent, st)
+	}
+
+	// A new runner via the runFeed loop: challenge -> challenge status + CooldownUntil set
 	mode.Store(2)
+	if runner, err = NewRunner(cfg, emitter, nil, factory); err != nil {
+		t.Fatalf("new runner: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Millisecond)
 	defer cancel()
 	runner.Run(ctx)

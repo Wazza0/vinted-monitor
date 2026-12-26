@@ -13,6 +13,7 @@ function describe(w) {
   const max = w.max_price ?? w.query?.price_to;
   const min = w.min_price ?? w.query?.price_from;
   return [
+    w.mode === "seller" && `seller ${w.seller_id}`,
     w.query?.search_text && `“${w.query.search_text}”`,
     w.brands?.length && w.brands.join(", "),
     w.include_any?.length && `any of ${w.include_any.join(", ")}`,
@@ -21,6 +22,7 @@ function describe(w) {
     min != null && `from ${price(min)}`,
     max != null && `up to ${price(max)}`,
     w.resale_price != null && `sells for ${price(w.resale_price)}`,
+    (w.auto_save_deal || w.auto_queue_offer) && [w.auto_save_deal && "saves deals", w.auto_queue_offer && "drafts offers"].filter(Boolean).join(" and "),
     w.query?.attribute_ids && plural(Object.keys(w.query.attribute_ids).length, "Vinted filter"),
     w.notifiers?.length && `alerts ${w.notifiers.join(", ")}`,
   ].filter(Boolean).join(" · ") || "Every new listing";
@@ -76,11 +78,54 @@ function freeName(base) {
 }
 
 function drawMode() {
-  const query = $("watch-mode").value === "query";
-  $("watch-query-fields").hidden = !query;
-  $("watch-mode-hint").textContent = query
-    ? "Uses its own request. Best for rare items and exact Vinted filters."
-    : "Shares one request with every other watch in the same market.";
+  const mode = $("watch-mode").value;
+  $("watch-query-fields").hidden = mode !== "query";
+  $("watch-seller-field").hidden = mode !== "seller";
+  $("watch-mode-hint").textContent = {
+    query: "Uses its own request. Best for rare items and exact Vinted filters.",
+    seller: "Checks their profile at most once a minute.",
+  }[mode] || "Shares one request with every other watch in the same market.";
+}
+
+// --- Filter lookup ---
+
+async function findFilters() {
+  const box = $("watch-find-results");
+  const type = $("watch-find-type").value;
+  const q = $("watch-find-text").value.trim();
+  const params = new URLSearchParams({ market: $("watch-market").value, type, q });
+  if (type === "size" || type === "material") {
+    const [catalog] = parseAttributes($("watch-q-attrs").value).catalog || [];
+    if (!catalog && type === "size") {
+      fill(box, h("p", { class: "muted" }, "Add a category first, because each one has its own sizes."));
+      return;
+    }
+    if (catalog) params.set("catalog_id", catalog);
+  }
+  fill(box, h("p", { class: "muted loading" }, "Looking it up"));
+  let res;
+  try {
+    res = await api(`/api/filters/search?${params}`);
+  } catch (err) {
+    fill(box, h("p", { class: "neg" }, err.message));
+    return;
+  }
+  if (!res.options.length) {
+    fill(box, h("p", { class: "muted" }, "Nothing by that name."));
+    return;
+  }
+  fill(box, ...res.options.slice(0, 12).map((o) => h("button", { type: "button", class: "btn", title: o.group || null, onclick: () => addFilter(res.attribute, o) }, o.title)));
+}
+
+function addFilter(attribute, option) {
+  try {
+    const attrs = parseAttributes($("watch-q-attrs").value);
+    attrs[attribute] = [...new Set([...(attrs[attribute] || []), option.id])];
+    $("watch-q-attrs").value = formatAttributes(attrs);
+    toast(`Added ${option.title}`);
+  } catch (err) {
+    fail(err);
+  }
 }
 
 /** Open the editor; index -1 creates a new watch from the given values. */
@@ -100,6 +145,12 @@ export function editWatch(w = {}, index = -1) {
   text("watch-min-price", w.min_price);
   text("watch-max-price", w.max_price);
   text("watch-resale-price", w.resale_price);
+  text("watch-auto-min-profit", w.auto_save_min_profit);
+  $("watch-auto-save").checked = Boolean(w.auto_save_deal);
+  $("watch-auto-offer").checked = Boolean(w.auto_queue_offer);
+  text("watch-seller-id", w.seller_id);
+  text("watch-find-text");
+  fill($("watch-find-results"));
   text("watch-currency", w.currency);
   $("watch-enabled").checked = w.enabled !== false;
   $("watch-exclude-promoted").checked = Boolean(w.exclude_promoted);
@@ -107,7 +158,7 @@ export function editWatch(w = {}, index = -1) {
   text("watch-q-price-from", q.price_from);
   text("watch-q-price-to", q.price_to);
   text("watch-q-currency", q.currency);
-  text("watch-q-attrs", Object.entries(q.attribute_ids || {}).map(([k, ids]) => `${k}=${ids.join(",")}`).join("\n"));
+  text("watch-q-attrs", formatAttributes(q.attribute_ids || {}));
   const selected = new Set(w.notifiers || []);
   fill($("watch-notifiers-boxes"), ...(store.config?.notifiers || []).map((n) => {
     const box = h("input", { type: "checkbox", value: n.name });
@@ -120,6 +171,8 @@ export function editWatch(w = {}, index = -1) {
   $("watch-form").querySelector(".drawer-body").scrollTop = 0;
   if (index < 0 && !w.name) $("watch-name").focus();
 }
+
+const formatAttributes = (attrs) => Object.entries(attrs).map(([k, ids]) => `${k}=${ids.join(",")}`).join("\n");
 
 function parseAttributes(raw) {
   const attrs = {};
@@ -151,9 +204,16 @@ function readWatch() {
     min_price: amount("watch-min-price"),
     max_price: amount("watch-max-price"),
     resale_price: amount("watch-resale-price"),
+    auto_save_deal: $("watch-auto-save").checked || undefined,
+    auto_save_min_profit: amount("watch-auto-min-profit"),
+    auto_queue_offer: $("watch-auto-offer").checked || undefined,
     currency: $("watch-currency").value.trim().toUpperCase() || undefined,
     notifiers: [...$("watch-notifiers-boxes").querySelectorAll("input:checked")].map((c) => c.value),
   };
+  if (mode === "seller") {
+    watch.seller_id = Number($("watch-seller-id").value.trim());
+    if (!Number.isInteger(watch.seller_id) || watch.seller_id <= 0) throw new Error("Enter the seller's ID, or import their profile address.");
+  }
   if (mode === "query") {
     const attrs = parseAttributes($("watch-q-attrs").value);
     watch.query = {
@@ -443,6 +503,12 @@ export function initWatches() {
 
   $("btn-new-watch").addEventListener("click", () => editWatch());
   $("watch-mode").addEventListener("change", drawMode);
+  $("btn-watch-find").addEventListener("click", (e) => busy(e.currentTarget, findFilters));
+  $("watch-find-text").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault(); // Enter would otherwise save the watch.
+    $("btn-watch-find").click();
+  });
   $("btn-watch-preview").addEventListener("click", (e) => busy(e.currentTarget, previewWatch));
   onSubmit("watch-form", async () => {
     const watch = readWatch();

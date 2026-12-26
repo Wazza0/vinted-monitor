@@ -110,7 +110,7 @@
         <section class="panel">
           <header class="panel-head"><h2>Watches</h2><div class="spacer"></div><button id="btn-new-watch" class="btn btn-primary" type="button"><svg class="icon"><use href="/assets/icons.svg#plus"/></svg>New watch</button></header>
           <form id="import-url-form" class="inline-form">
-            <input id="import-url-input" type="url" required aria-label="Vinted search URL" placeholder="Paste a Vinted search URL to turn it into a watch">
+            <input id="import-url-input" type="url" required aria-label="Vinted search or profile URL" placeholder="Paste a Vinted search or seller profile URL to watch it">
             <button class="btn" type="submit">Import</button>
           </form>
           <div id="watches-list" class="rows"></div>
@@ -503,7 +503,12 @@
         </section>
         <section>
           <h3>Flip estimate</h3>
-          <label class="field"><span>You'd sell it for</span><input type="number" id="watch-resale-price" step="0.01" min="0" placeholder="Optional"><small>Adds estimated profit to every match and alert</small></label>
+          <div class="fields">
+            <label class="field"><span>You'd sell it for</span><input type="number" id="watch-resale-price" step="0.01" min="0" placeholder="Optional"><small>Adds estimated profit to every match and alert</small></label>
+            <label class="field"><span>Only act on profit of</span><input type="number" id="watch-auto-min-profit" step="0.01" min="0" placeholder="0"><small>The least a match must make for the options below</small></label>
+          </div>
+          <label class="switch-row"><span>Save profitable matches to Deals</span><input type="checkbox" class="switch" id="watch-auto-save"></label>
+          <label class="switch-row"><span>Draft offers for you to approve</span><input type="checkbox" class="switch" id="watch-auto-offer"></label>
         </section>
         <section>
           <h3>Where to look</h3>
@@ -511,15 +516,26 @@
             <select id="watch-mode">
               <option value="broad">Every new listing, filtered here</option>
               <option value="query">A Vinted search</option>
+              <option value="seller">One seller's profile</option>
             </select>
             <small id="watch-mode-hint"></small>
           </label>
+          <label id="watch-seller-field" class="field" hidden><span>Seller ID</span><input type="text" id="watch-seller-id" inputmode="numeric" placeholder="12345678"><small>The number in their profile address. Importing that address fills this in.</small></label>
           <div id="watch-query-fields" class="fields" hidden>
             <label class="field"><span>Search text</span><input type="text" id="watch-q-search" placeholder="arcteryx"></label>
             <label class="field"><span>Search currency</span><input type="text" id="watch-q-currency" maxlength="3" placeholder="Market default"></label>
             <label class="field"><span>Search price from</span><input type="number" id="watch-q-price-from" step="0.01" min="0"></label>
             <label class="field"><span>Search price to</span><input type="number" id="watch-q-price-to" step="0.01" min="0"></label>
             <label class="field span-all"><span>Vinted filter IDs</span><textarea id="watch-q-attrs" rows="2" placeholder="brand=53&#10;catalog=5"></textarea><small>One filter per line. Importing a URL fills this in.</small></label>
+            <div class="field span-all">
+              <span>Find a filter by name</span>
+              <div class="inline-form bare">
+                <select id="watch-find-type" aria-label="Filter type"><option value="brand">Brand</option><option value="category">Category</option><option value="size">Size</option><option value="color">Colour</option><option value="condition">Condition</option><option value="material">Material</option></select>
+                <input type="text" id="watch-find-text" aria-label="Filter name" placeholder="Name to search for">
+                <button type="button" class="btn" id="btn-watch-find">Find</button>
+              </div>
+              <div id="watch-find-results" class="btn-row" role="status"></div>
+            </div>
           </div>
         </section>
         <section>

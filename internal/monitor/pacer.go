@@ -90,7 +90,8 @@ func (p *Pacer) OnSuccess() time.Duration {
 	return wait
 }
 
-// OnThrottle backs off exponentially, honoring Retry-After when larger.
+// OnThrottle backs off exponentially, honoring Retry-After when larger. Jitter only ever
+// lengthens a wait that the server asked for.
 func (p *Pacer) OnThrottle(retryAfter time.Duration) time.Duration {
 	p.mu.Lock()
 	p.okStreak = 0
@@ -107,7 +108,7 @@ func (p *Pacer) OnThrottle(retryAfter time.Duration) time.Duration {
 	if retryAfter > wait {
 		wait = retryAfter
 	}
-	jittered := p.withJitterLocked(wait)
+	jittered := max(p.withJitterLocked(wait), retryAfter)
 	p.mu.Unlock()
 	return jittered
 }

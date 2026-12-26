@@ -9,10 +9,12 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,6 +55,18 @@ type CatalogSearcher interface {
 	SearchCatalog(ctx context.Context, marketCode string, encodedQuery string) (*monitor.SearchResult, error)
 }
 
+// SellerSearcher is optionally implemented by searchers that can list one member's items,
+// which is what previews of seller watches show.
+type SellerSearcher interface {
+	SearchSeller(ctx context.Context, marketCode string, sellerID int64, perPage int) (*monitor.SearchResult, error)
+}
+
+// FilterSearcher is optionally implemented by runners that can resolve names to Vinted IDs.
+type FilterSearcher interface {
+	LookupFilters(ctx context.Context, q monitor.FilterLookup) (*monitor.FilterLookupResult, error)
+	Catalogs(ctx context.Context, marketCode string) ([]vinted.Catalog, error)
+}
+
 // MuteController is optionally implemented by runners that can apply the global
 // seller/keyword mute list live.
 type MuteController interface {
@@ -76,6 +90,10 @@ type ServerOptions struct {
 	History    *History
 	Hub        *hub.Store
 	Logger     *slog.Logger
+	// Headless serves the API without the dashboard.
+	Headless bool
+	// APIToken, when set, is required on every request except health checks.
+	APIToken string
 }
 
 // Server serves the embedded dashboard and REST/SSE API for live monitoring and configuration.
@@ -90,6 +108,8 @@ type Server struct {
 	notifier   NotifierController
 	history    *History
 	hub        *hub.Store
+	headless   bool
+	apiToken   string
 	extSecret  string
 	logger     *slog.Logger
 	startedAt  time.Time
@@ -135,6 +155,8 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		notifier:   opts.Notifier,
 		history:    opts.History,
 		hub:        hubStore,
+		headless:   opts.Headless,
+		apiToken:   strings.TrimSpace(opts.APIToken),
 		extSecret:  strings.TrimSpace(os.Getenv("VINTED_HUB_EXT_SECRET")),
 		logger:     opts.Logger,
 		startedAt:  time.Now().UTC(),
@@ -146,9 +168,10 @@ func NewServer(opts ServerOptions) (*Server, error) {
 	return s, nil
 }
 
-// Handler returns the HTTP handler with CSRF protection and security headers applied.
+// Handler returns the HTTP handler with authentication, CSRF protection and security headers
+// applied.
 func (s *Server) Handler() http.Handler {
-	return securityHeaders(s.csrfMiddleware(s.mux))
+	return securityHeaders(s.csrfMiddleware(s.requireToken(s.mux)))
 }
 
 // contentSecurityPolicy keeps the dashboard self-contained: only embedded scripts and
@@ -181,8 +204,12 @@ func (s *Server) NewHTTPServer(addr string) *http.Server {
 }
 
 func (s *Server) registerRoutes() {
-	s.mux.HandleFunc("GET /{$}", s.handleIndex)
-	s.mux.HandleFunc("GET /assets/{file}", s.handleAsset)
+	if s.headless {
+		s.mux.HandleFunc("GET /{$}", s.handleHeadlessIndex)
+	} else {
+		s.mux.HandleFunc("GET /{$}", s.handleIndex)
+		s.mux.HandleFunc("GET /assets/{file}", s.handleAsset)
+	}
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/state", s.handleState)
 	s.mux.HandleFunc("GET /api/matches", s.handleMatches)
@@ -190,6 +217,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	s.mux.HandleFunc("POST /api/watches/import-url", s.handleImportWatchURL)
 	s.mux.HandleFunc("PUT /api/watches", s.handlePutWatches)
+	s.mux.HandleFunc("POST /api/watches", s.handleSaveWatch)
+	s.mux.HandleFunc("DELETE /api/watches/{name}", s.handleDeleteWatch)
 	s.mux.HandleFunc("POST /api/watches/preview", s.handlePreviewWatch)
 	s.mux.HandleFunc("PUT /api/mute", s.handlePutMute)
 	s.mux.HandleFunc("PUT /api/notifiers", s.handlePutNotifiers)
@@ -281,6 +310,11 @@ func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// handleHeadlessIndex answers at the root so that a browser or probe can tell what is running.
+func (s *Server) handleHeadlessIndex(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"name": "vinted-monitor", "mode": "headless", "status": "ok", "api": "/api/state"})
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
@@ -337,6 +371,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"config_persisted":   s.configPath != "",
 		"hub_data_path":      s.hub.DataPath(),
 		"hub_persisted":      s.hub.DataPath() != "",
+		"headless":           s.headless,
 		"api_host_mode":      cfg.APIHostMode,
 		"emit_initial":       cfg.EmitInitial,
 		"markets":            markets,
@@ -364,7 +399,22 @@ func (s *Server) handleMatches(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-	matches := s.history.List(limit, q.Get("watch"), q.Get("market"))
+	var matches []MatchRecord
+	if raw := strings.TrimSpace(q.Get("min_profit")); raw != "" {
+		minProfit, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(minProfit) {
+			writeJSONError(w, http.StatusBadRequest, "min_profit must be a number")
+			return
+		}
+		matches = slices.DeleteFunc(s.history.List(0, q.Get("watch"), q.Get("market")), func(rec MatchRecord) bool {
+			return rec.EstProfit == nil || *rec.EstProfit < minProfit
+		})
+		if limit > 0 {
+			matches = matches[:min(limit, len(matches))]
+		}
+	} else {
+		matches = s.history.List(limit, q.Get("watch"), q.Get("market"))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"total":   s.history.Total(),
 		"matches": matches,
@@ -437,6 +487,11 @@ type sanitizedWatch struct {
 	ExcludePromoted bool               `json:"exclude_promoted,omitempty"`
 	ResalePrice     *float64           `json:"resale_price,omitempty"`
 	Notifiers       []string           `json:"notifiers,omitempty"`
+	SellerID        int64              `json:"seller_id,omitempty"`
+
+	AutoSaveDeal      bool     `json:"auto_save_deal,omitempty"`
+	AutoSaveMinProfit *float64 `json:"auto_save_min_profit,omitempty"`
+	AutoQueueOffer    bool     `json:"auto_queue_offer,omitempty"`
 }
 
 type sanitizedNotifier struct {
@@ -476,27 +531,35 @@ type sanitizedConfigResponse struct {
 	WebUI             config.WebUIConfig  `json:"web_ui"`
 }
 
+func sanitizeWatch(w config.WatchConfig) sanitizedWatch {
+	return sanitizedWatch{
+		Name:              w.Name,
+		Market:            w.Market,
+		Enabled:           w.IsEnabled(),
+		Mode:              w.Mode,
+		PerPage:           w.PerPage,
+		Query:             w.Query,
+		IncludeAll:        w.IncludeAll,
+		IncludeAny:        w.IncludeAny,
+		Exclude:           w.Exclude,
+		Brands:            w.Brands,
+		MinPrice:          w.MinPrice,
+		MaxPrice:          w.MaxPrice,
+		Currency:          w.Currency,
+		ExcludePromoted:   w.ExcludePromoted,
+		ResalePrice:       w.ResalePrice,
+		Notifiers:         w.Notifiers,
+		SellerID:          w.SellerID,
+		AutoSaveDeal:      w.AutoSaveDeal,
+		AutoSaveMinProfit: w.AutoSaveMinProfit,
+		AutoQueueOffer:    w.AutoQueueOffer,
+	}
+}
+
 func buildSanitizedConfig(cfg *config.Config) sanitizedConfigResponse {
 	watches := make([]sanitizedWatch, len(cfg.Watches))
 	for i, w := range cfg.Watches {
-		watches[i] = sanitizedWatch{
-			Name:            w.Name,
-			Market:          w.Market,
-			Enabled:         w.IsEnabled(),
-			Mode:            w.Mode,
-			PerPage:         w.PerPage,
-			Query:           w.Query,
-			IncludeAll:      w.IncludeAll,
-			IncludeAny:      w.IncludeAny,
-			Exclude:         w.Exclude,
-			Brands:          w.Brands,
-			MinPrice:        w.MinPrice,
-			MaxPrice:        w.MaxPrice,
-			Currency:        w.Currency,
-			ExcludePromoted: w.ExcludePromoted,
-			ResalePrice:     w.ResalePrice,
-			Notifiers:       w.Notifiers,
-		}
+		watches[i] = sanitizeWatch(w)
 	}
 
 	notifiers := make([]sanitizedNotifier, len(cfg.Notifiers))
@@ -600,65 +663,6 @@ func (s *Server) handleImportWatchURL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"watch": watch})
-}
-
-func (s *Server) handlePutWatches(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Watches []config.WatchConfig `json:"watches"`
-	}
-	if !decodeJSONBody(w, r, &req) {
-		return
-	}
-
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
-	s.cfgMu.RLock()
-	prevCfg := s.cfg.Clone()
-	s.cfgMu.RUnlock()
-
-	nextCfg := prevCfg.Clone()
-	nextCfg.Watches = req.Watches
-	nextCfg.ApplyDefaults()
-	if err := nextCfg.Validate(); err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	for _, watch := range nextCfg.Watches {
-		if _, err := vinted.LookupMarket(watch.Market); err != nil {
-			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("watch %q: %v", watch.Name, err))
-			return
-		}
-	}
-	if _, err := monitor.BuildFeeds(nextCfg.Watches); err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if s.runner != nil {
-		if err := s.runner.ReloadWatches(nextCfg.Watches); err != nil {
-			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-
-	if s.configPath != "" {
-		if err := saveConfigAtomic(s.configPath, nextCfg); err != nil {
-			if s.runner != nil {
-				if rbErr := s.runner.ReloadWatches(prevCfg.Watches); rbErr != nil {
-					s.logger.Error("failed to roll back watches after persistence error", "error", rbErr)
-				}
-			}
-			writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("persist config: %v", err))
-			return
-		}
-	}
-
-	s.cfgMu.Lock()
-	s.cfg = nextCfg
-	s.cfgMu.Unlock()
-
-	writeJSON(w, http.StatusOK, buildSanitizedConfig(nextCfg))
 }
 
 // NotifierInput represents a notifier update or draft sent from the Web UI.

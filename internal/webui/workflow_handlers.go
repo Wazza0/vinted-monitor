@@ -9,6 +9,7 @@ import (
 
 	"github.com/Wazza0/vinted-monitor/internal/config"
 	"github.com/Wazza0/vinted-monitor/internal/matcher"
+	"github.com/Wazza0/vinted-monitor/internal/monitor"
 	"github.com/Wazza0/vinted-monitor/internal/vinted"
 )
 
@@ -41,7 +42,18 @@ func (s *Server) handlePreviewWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	watch = draft.Watches[0]
 
-	res, err := s.searcher.SearchCatalog(r.Context(), watch.Market, watch.EncodeQuery())
+	var res *monitor.SearchResult
+	var err error
+	if watch.Mode == config.ModeSeller {
+		sellers, ok := s.searcher.(SellerSearcher)
+		if !ok {
+			writeJSONError(w, http.StatusServiceUnavailable, "seller previews are unavailable")
+			return
+		}
+		res, err = sellers.SearchSeller(r.Context(), watch.Market, watch.SellerID, watch.PerPage)
+	} else {
+		res, err = s.searcher.SearchCatalog(r.Context(), watch.Market, watch.EncodeQuery())
+	}
 	if err != nil {
 		writeSearchError(w, err)
 		return

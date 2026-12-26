@@ -33,21 +33,38 @@ var ConditionOptions = []AttributeOption{
 	{ID: 4, Key: "satisfactory", Label: "Satisfactory"},
 }
 
-// ColorOptions lists core Vinted color_id values (attribute_ids[color]).
+// ColorOptions lists Vinted's color_id values (attribute_ids[color]), checked against the
+// live colour filter.
 var ColorOptions = []AttributeOption{
 	{ID: 1, Key: "black", Label: "Black"},
-	{ID: 2, Key: "cream", Label: "Cream"},
+	{ID: 2, Key: "brown", Label: "Brown"},
 	{ID: 3, Key: "grey", Label: "Grey"},
-	{ID: 4, Key: "red", Label: "Red"},
-	{ID: 5, Key: "green", Label: "Green"},
-	{ID: 6, Key: "brown", Label: "Brown"},
-	{ID: 7, Key: "blue", Label: "Blue"},
-	{ID: 8, Key: "purple", Label: "Purple"},
-	{ID: 9, Key: "yellow", Label: "Yellow"},
-	{ID: 10, Key: "pink", Label: "Pink"},
+	{ID: 4, Key: "beige", Label: "Beige"},
+	{ID: 5, Key: "fuchsia", Label: "Fuchsia"},
+	{ID: 6, Key: "purple", Label: "Purple"},
+	{ID: 7, Key: "red", Label: "Red"},
+	{ID: 8, Key: "yellow", Label: "Yellow"},
+	{ID: 9, Key: "blue", Label: "Blue"},
+	{ID: 10, Key: "green", Label: "Green"},
 	{ID: 11, Key: "orange", Label: "Orange"},
 	{ID: 12, Key: "white", Label: "White"},
-	{ID: 13, Key: "multicolour", Label: "Multicolour"},
+	{ID: 13, Key: "silver", Label: "Silver"},
+	{ID: 14, Key: "gold", Label: "Gold"},
+	{ID: 15, Key: "multicolour", Label: "Multicolour"},
+	{ID: 16, Key: "khaki", Label: "Khaki"},
+	{ID: 17, Key: "turquoise", Label: "Turquoise"},
+	{ID: 20, Key: "cream", Label: "Cream"},
+	{ID: 21, Key: "apricot", Label: "Apricot"},
+	{ID: 22, Key: "coral", Label: "Coral"},
+	{ID: 23, Key: "burgundy", Label: "Burgundy"},
+	{ID: 24, Key: "pink", Label: "Pink"},
+	{ID: 25, Key: "lilac", Label: "Lilac"},
+	{ID: 26, Key: "light_blue", Label: "Light blue"},
+	{ID: 27, Key: "navy", Label: "Navy"},
+	{ID: 28, Key: "dark_green", Label: "Dark green"},
+	{ID: 29, Key: "mustard", Label: "Mustard"},
+	{ID: 30, Key: "mint", Label: "Mint"},
+	{ID: 32, Key: "clear", Label: "Clear"},
 }
 
 // ConditionID resolves a normalized condition name (e.g. "very_good", "new") to its Vinted status_id.
@@ -78,7 +95,7 @@ func ConditionKey(id int) (string, bool) {
 
 // ColorID resolves a normalized colour name (e.g. "black", "gray") to its Vinted color_id.
 func ColorID(key string) (int, bool) {
-	norm := strings.ToLower(strings.TrimSpace(key))
+	norm := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(key)), " ", "_")
 	if norm == "gray" {
 		norm = "grey"
 	} else if norm == "multicolor" {
@@ -300,6 +317,26 @@ func APIReference() []APIReferenceEntry {
 			Category: "Public Catalogue Filters",
 			Endpoint: "attribute_ids[brand|catalog|size|status|color|material]=id1,id2",
 			Notes:    "Legacy brand_ids=53 is ignored on /svc-catalogue/items; use attribute_ids[...] and sub-unit price micro-stepping for live cache-busting.",
+		},
+		{
+			Category: "Brand lookup",
+			Endpoint: "GET /svc-filters/filters/search?filter_search_code=brand&filter_search_text=<text>",
+			Notes:    "Up to 10 brands with their IDs. Works with the anonymous session.",
+		},
+		{
+			Category: "Filter values",
+			Endpoint: "GET /svc-filters/filters/facets?filter_code=<size|color|material|status>&attribute_ids[catalog]=<id>",
+			Notes:    "IDs and live listing counts. Sizes need a category. Labels follow the anonymous session, which is French.",
+		},
+		{
+			Category: "Category tree",
+			Endpoint: "GET /svc-navigation/navigation_catalogs",
+			Notes:    "The full category tree in the market's language, about 90 KB compressed.",
+		},
+		{
+			Category: "Seller wardrobe",
+			Endpoint: "GET https://www.<domain>/api/v2/wardrobe/<uid>/items?order=newest_first",
+			Notes:    "Works anonymously with the session cookie. user_ids[] on /svc-catalogue/items is ignored.",
 		},
 		{
 			Category: "Pagination Catch-up",

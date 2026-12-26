@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wazza0/vinted-monitor/extension"
 	"github.com/Wazza0/vinted-monitor/internal/config"
@@ -20,6 +21,8 @@ func (s *Server) registerHubRoutes() {
 	// Reference & Live Catalogue Search (proxyless edge/market engine)
 	s.mux.HandleFunc("GET /api/reference", s.handleReference)
 	s.mux.HandleFunc("GET /api/search", s.handleLiveSearch)
+	s.mux.HandleFunc("GET /api/filters/search", s.handleFilterSearch)
+	s.mux.HandleFunc("GET /api/catalogs", s.handleCatalogs)
 
 	// Chrome Extension Bridge & Embedded Extension Download
 	s.mux.HandleFunc("GET /api/ext/ping", s.handleExtPing)
@@ -108,8 +111,13 @@ type liveSearchItem struct {
 	Currency       string `json:"currency"`
 	Brand          string `json:"brand,omitempty"`
 	Details        string `json:"details,omitempty"`
+	Size           string `json:"size,omitempty"`
+	Condition      string `json:"condition,omitempty"`
 	Seller         string `json:"seller,omitempty"`
 	SellerID       int64  `json:"seller_id,omitempty"`
+	Business       bool   `json:"business,omitempty"`
+	ServiceFee     string `json:"service_fee,omitempty"`
+	PhotoCount     int    `json:"photo_count,omitempty"`
 	Promoted       bool   `json:"promoted"`
 	ViewCount      int    `json:"view_count"`
 	FavouriteCount int    `json:"favourite_count"`
@@ -203,6 +211,7 @@ func (s *Server) handleLiveSearch(w http.ResponseWriter, r *http.Request) {
 func toLiveSearchItems(in []vinted.Item, webBase string) []liveSearchItem {
 	items := make([]liveSearchItem, 0, len(in))
 	for _, it := range in {
+		size, condition := it.SizeAndCondition()
 		items = append(items, liveSearchItem{
 			ItemID:         it.ID,
 			Title:          it.Title,
@@ -210,9 +219,14 @@ func toLiveSearchItems(in []vinted.Item, webBase string) []liveSearchItem {
 			TotalPrice:     it.TotalItemPrice.Amount,
 			Currency:       it.Price.CurrencyCode,
 			Brand:          it.ItemBox.FirstLine,
-			Details:        it.ItemBox.SecondLine,
+			Details:        it.Details(),
 			Seller:         it.User.Login,
 			SellerID:       it.User.ID,
+			Size:           size,
+			Condition:      condition,
+			Business:       it.User.Business,
+			ServiceFee:     it.ServiceFee.Amount,
+			PhotoCount:     len(it.Photos),
 			Promoted:       it.Promoted,
 			ViewCount:      it.ViewCount,
 			FavouriteCount: it.FavouriteCount,
@@ -226,7 +240,19 @@ func toLiveSearchItems(in []vinted.Item, webBase string) []liveSearchItem {
 func writeSearchError(w http.ResponseWriter, err error) {
 	var chErr *vinted.ChallengeError
 	var apiErr *vinted.APIError
+	var cooling *vinted.CoolingDownError
 	switch {
+	case errors.As(err, &cooling):
+		// The connection is resting after a block, so nothing was sent.
+		wait := max(int(math.Ceil(time.Until(cooling.Until).Seconds())), 1)
+		w.Header().Set("Retry-After", strconv.Itoa(wait))
+		status := http.StatusServiceUnavailable
+		if cooling.Kind == vinted.BlockRateLimit {
+			status = http.StatusTooManyRequests
+		}
+		writeJSONError(w, status, cooling.Error())
+	case errors.Is(err, monitor.ErrInvalidLookup):
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &chErr):
 		writeJSONError(w, http.StatusServiceUnavailable, chErr.Error())
 	case errors.As(err, &apiErr):
@@ -761,8 +787,23 @@ func (s *Server) handleEnqueueAction(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Action  string         `json:"action"`
 		Payload map[string]any `json:"payload"`
+		// Draft holds the action back until the user approves it.
+		Draft bool `json:"draft"`
 	}
 	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.Draft {
+		item, created, err := s.hub.DraftAction(req.Action, hub.SourceAgent, req.Payload)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		status := http.StatusCreated
+		if !created {
+			status = http.StatusOK
+		}
+		writeJSON(w, status, item)
 		return
 	}
 	item, err := s.hub.EnqueueAction(req.Action, req.Payload)
@@ -931,8 +972,11 @@ func watchesSemanticallyEquivalent(existing, imported config.WatchConfig) bool {
 		strings.TrimSpace(existing.Currency) != "" || existing.ExcludePromoted {
 		return false
 	}
-	if iMode == config.ModeBroad {
+	switch iMode {
+	case config.ModeBroad:
 		return true
+	case config.ModeSeller:
+		return existing.SellerID == imported.SellerID
 	}
 	// Compare query filters independently of PerPage.
 	a := existing

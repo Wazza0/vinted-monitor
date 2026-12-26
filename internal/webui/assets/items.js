@@ -29,6 +29,8 @@ export function toItem(raw, market) {
     price,
     total: num(raw.total_price) || price,
     favourites: raw.favourite_count || 0,
+    photos: raw.photo_count || 0,
+    business: Boolean(raw.business),
     promoted: Boolean(raw.promoted),
     resale: num(raw.resale_price),
     watches: raw.watch ? [raw.watch] : [],
@@ -242,7 +244,7 @@ function renderInspector() {
         h("p", { class: "inspect-price" }, h("strong", null, money(it.price, it.currency)),
           it.total > it.price && h("span", { class: "muted" }, `${money(it.total, it.currency)} with buyer protection`)),
         h("p", { class: "muted" }, [
-          it.seller && `@${it.seller}`, it.market.toUpperCase(), it.favourites > 0 && plural(it.favourites, "favourite"), it.at && timeAgo(it.at, { long: true }),
+          it.seller && `@${it.seller}${it.business ? " (business)" : ""}`, it.market.toUpperCase(), it.photos > 0 && plural(it.photos, "photo"), it.favourites > 0 && plural(it.favourites, "favourite"), it.at && timeAgo(it.at, { long: true }),
         ].filter(Boolean).flatMap((part, i) => (i ? [" · ", part] : [part]))))),
     h("div", { class: "btn-row" },
       extLink(it.url, { class: "btn btn-primary" }, icon("external"), "Open on Vinted"),

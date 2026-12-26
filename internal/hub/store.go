@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,25 @@ import (
 const (
 	maxActivityEntries = 300
 	maxPriceValue      = 100000.0
+
+	// Automation replaces its oldest open draft beyond maxAutoDrafts, because old listings
+	// have usually sold. Agents are refused beyond maxAgentDrafts until the user catches up.
+	maxAutoDrafts  = 50
+	maxAgentDrafts = 100
+)
+
+// Statuses of a queued action. Drafts never run until the user approves them.
+const (
+	QueueDraft     = "draft"
+	QueuePending   = "pending"
+	QueueCompleted = "completed"
+	QueueFailed    = "failed"
+)
+
+// Sources of a drafted action.
+const (
+	SourceWatch = "watch"
+	SourceAgent = "agent"
 )
 
 // ErrNotFound is returned when a requested record ID does not exist.
@@ -38,6 +58,18 @@ var AllowedActionTypes = map[string]bool{
 	"reject_offer":   true,
 	"generate_label": true,
 	"delete_listing": true,
+}
+
+// requiredPayload lists what the extension needs to run each action.
+var requiredPayload = map[string][]string{
+	"update_price":   {"item_id", "price"},
+	"send_offer":     {"transaction_id", "offer_price"},
+	"send_message":   {"conversation_id", "message"},
+	"reply_review":   {"review_id", "reply"},
+	"accept_offer":   {"transaction_id"},
+	"reject_offer":   {"transaction_id"},
+	"generate_label": {"transaction_id"},
+	"delete_listing": {"item_id"},
 }
 
 // SavedDeal represents a monitored listing or search result bookmarked for flip analysis.
@@ -158,20 +190,26 @@ type CategoryMapping struct {
 	Path       string `json:"path"`
 }
 
-// ActionQueueItem represents a user-approved Vinted action waiting to run via the extension bridge.
+// ActionQueueItem represents a Vinted action that runs via the extension bridge once the user
+// has approved it.
 type ActionQueueItem struct {
-	ID          int64          `json:"id"`
-	Action      string         `json:"action"`
-	Payload     map[string]any `json:"payload"`
-	Status      string         `json:"status"` // pending, completed, failed
-	Error       string         `json:"error,omitempty"`
-	RetryCount  int            `json:"retry_count"`
-	CreatedAt   time.Time      `json:"created_at"`
-	CompletedAt *time.Time     `json:"completed_at,omitempty"`
+	ID      int64          `json:"id"`
+	Action  string         `json:"action"`
+	Payload map[string]any `json:"payload"`
+	Status  string         `json:"status"` // draft, pending, completed, failed
+	// Source says who drafted the action; it is empty for actions the user queued.
+	Source string `json:"source,omitempty"`
+	// Missing lists payload fields that a draft still needs before it can be approved.
+	Missing     []string   `json:"missing,omitempty"`
+	Error       string     `json:"error,omitempty"`
+	RetryCount  int        `json:"retry_count"`
+	CreatedAt   time.Time  `json:"created_at"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
 }
 
 // QueueStats summarizes action queue counts by status.
 type QueueStats struct {
+	Draft     int `json:"draft"`
 	Pending   int `json:"pending"`
 	Completed int `json:"completed"`
 	Failed    int `json:"failed"`
@@ -519,21 +557,32 @@ func (s *Store) ListDeals(status, market string) []SavedDeal {
 
 // SaveDeal adds or updates a deal in the watchlist (deduping by ItemID+Market when ItemID > 0).
 func (s *Store) SaveDeal(in SavedDeal) (SavedDeal, error) {
+	deal, _, err := s.saveDeal(in, false)
+	return deal, err
+}
+
+// SaveDealIfNew saves a listing that is not in the watchlist yet. A deal that exists already
+// is returned unchanged, so automation never overwrites the user's prices, status or notes.
+func (s *Store) SaveDealIfNew(in SavedDeal) (deal SavedDeal, created bool, err error) {
+	return s.saveDeal(in, true)
+}
+
+func (s *Store) saveDeal(in SavedDeal, onlyNew bool) (deal SavedDeal, created bool, err error) {
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
-		return SavedDeal{}, fmt.Errorf("title is required")
+		return SavedDeal{}, false, fmt.Errorf("title is required")
 	}
 	if err := validateOptionalPrice("listed_price", &in.ListedPrice); err != nil {
-		return SavedDeal{}, err
+		return SavedDeal{}, false, err
 	}
 	if err := validateOptionalPrice("total_price", &in.TotalPrice); err != nil {
-		return SavedDeal{}, err
+		return SavedDeal{}, false, err
 	}
 	if err := validateOptionalPrice("target_buy_price", in.TargetBuyPrice); err != nil {
-		return SavedDeal{}, err
+		return SavedDeal{}, false, err
 	}
 	if err := validateOptionalPrice("est_resale_price", in.EstResalePrice); err != nil {
-		return SavedDeal{}, err
+		return SavedDeal{}, false, err
 	}
 	status := normalizeDealStatus(in.Status)
 	currency := normalizeCurrency(in.Currency)
@@ -551,6 +600,9 @@ func (s *Store) SaveDeal(in SavedDeal) (SavedDeal, error) {
 		for i := range s.state.Deals {
 			if s.state.Deals[i].ItemID == in.ItemID && strings.EqualFold(s.state.Deals[i].Market, market) {
 				d := s.state.Deals[i]
+				if onlyNew {
+					return cloneDeal(d), false, nil
+				}
 				d.Title = title
 				if in.Brand != "" {
 					d.Brand = strings.TrimSpace(in.Brand)
@@ -590,9 +642,9 @@ func (s *Store) SaveDeal(in SavedDeal) (SavedDeal, error) {
 				d.UpdatedAt = now
 				s.state.Deals[i] = d
 				if err := s.persistLocked(); err != nil {
-					return SavedDeal{}, err
+					return SavedDeal{}, false, err
 				}
-				return cloneDeal(d), nil
+				return cloneDeal(d), false, nil
 			}
 		}
 	}
@@ -623,9 +675,9 @@ func (s *Store) SaveDeal(in SavedDeal) (SavedDeal, error) {
 	s.state.Deals = append(s.state.Deals, d)
 	s.appendActivityLocked("deal_saved", fmt.Sprintf("Saved deal: %s", d.Title), fmt.Sprintf("%.2f %s", d.ListedPrice, d.Currency))
 	if err := s.persistLocked(); err != nil {
-		return SavedDeal{}, err
+		return SavedDeal{}, false, err
 	}
-	return cloneDeal(d), nil
+	return cloneDeal(d), true, nil
 }
 
 // DealPatch defines mutable fields on a saved deal.
@@ -1618,11 +1670,13 @@ func (s *Store) ListQueue(status string) ([]ActionQueueItem, QueueStats) {
 	for _, q := range s.state.ActionQueue {
 		stats.Total++
 		switch q.Status {
-		case "pending":
+		case QueueDraft:
+			stats.Draft++
+		case QueuePending:
 			stats.Pending++
-		case "completed":
+		case QueueCompleted:
 			stats.Completed++
-		case "failed":
+		case QueueFailed:
 			stats.Failed++
 		}
 		if status == "" || q.Status == status {
@@ -1634,38 +1688,112 @@ func (s *Store) ListQueue(status string) ([]ActionQueueItem, QueueStats) {
 
 // EnqueueAction adds an allowlisted user action to the deferred extension queue.
 func (s *Store) EnqueueAction(action string, payload map[string]any) (ActionQueueItem, error) {
-	act := strings.ToLower(strings.TrimSpace(action))
-	if !AllowedActionTypes[act] {
-		return ActionQueueItem{}, fmt.Errorf("unsupported or disallowed action %q", action)
+	act, err := allowedAction(action)
+	if err != nil {
+		return ActionQueueItem{}, err
 	}
-	if payload == nil {
-		payload = map[string]any{}
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.enqueueLocked(act, payload, QueuePending, "")
+}
 
+// DraftAction adds an action that waits for the user's approval. A listing that already has
+// the same action in the queue is not drafted twice.
+func (s *Store) DraftAction(action, source string, payload map[string]any) (item ActionQueueItem, created bool, err error) {
+	act, err := allowedAction(action)
+	if err != nil {
+		return ActionQueueItem{}, false, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	itemID, market := payloadText(payload, "item_id"), payloadText(payload, "market")
+	oldest, open := -1, 0
+	for i, q := range s.state.ActionQueue {
+		sameItem := itemID != "" && q.Action == act && payloadText(q.Payload, "item_id") == itemID &&
+			strings.EqualFold(payloadText(q.Payload, "market"), market)
+		if sameItem && (q.Status == QueueDraft || source == SourceWatch) {
+			return cloneQueueItem(q), false, nil
+		}
+		if q.Status == QueueDraft && q.Source == source {
+			if open++; oldest < 0 {
+				oldest = i
+			}
+		}
+	}
+	switch {
+	case source == SourceWatch && open >= maxAutoDrafts:
+		s.state.ActionQueue = slices.Delete(s.state.ActionQueue, oldest, oldest+1)
+	case source != SourceWatch && open >= maxAgentDrafts:
+		return ActionQueueItem{}, false, fmt.Errorf("%d drafts are already waiting for approval; review those first", open)
+	}
+	item, err = s.enqueueLocked(act, payload, QueueDraft, source)
+	return item, err == nil, err
+}
+
+func allowedAction(action string) (string, error) {
+	act := strings.ToLower(strings.TrimSpace(action))
+	if !AllowedActionTypes[act] {
+		return "", fmt.Errorf("unsupported or disallowed action %q", action)
+	}
+	return act, nil
+}
+
+func (s *Store) enqueueLocked(act string, payload map[string]any, status, source string) (ActionQueueItem, error) {
+	if payload == nil {
+		payload = map[string]any{}
+	}
 	s.state.NextQueueID++
 	item := ActionQueueItem{
 		ID:        s.state.NextQueueID,
 		Action:    act,
 		Payload:   cloneMap(payload),
-		Status:    "pending",
+		Status:    status,
+		Source:    source,
 		CreatedAt: time.Now().UTC(),
 	}
 	s.state.ActionQueue = append(s.state.ActionQueue, item)
-	s.appendActivityLocked("queue_enqueued", fmt.Sprintf("Queued action #%d: %s", item.ID, item.Action), "")
+	verb := "Queued"
+	if status == QueueDraft {
+		verb = "Drafted"
+	}
+	s.appendActivityLocked("queue_enqueued", fmt.Sprintf("%s action #%d: %s", verb, item.ID, item.Action), "")
 	if err := s.persistLocked(); err != nil {
 		return ActionQueueItem{}, err
 	}
 	return cloneQueueItem(item), nil
 }
 
-// UpdateQueueStatus updates a queued action's status (pending, completed, failed).
+// payloadText reads a payload field as text, whether it was sent as a string or a number.
+func payloadText(payload map[string]any, field string) string {
+	switch v := payload[field].(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+func missingFields(q ActionQueueItem) []string {
+	var missing []string
+	for _, field := range requiredPayload[q.Action] {
+		if payloadText(q.Payload, field) == "" {
+			missing = append(missing, field)
+		}
+	}
+	return missing
+}
+
+// UpdateQueueStatus updates a queued action's status (pending, completed, failed). Moving a
+// draft to pending is the user's approval, and needs everything the action runs with.
 func (s *Store) UpdateQueueStatus(id int64, status, errMsg string) (ActionQueueItem, error) {
 	st := strings.ToLower(strings.TrimSpace(status))
 	switch st {
-	case "pending", "completed", "failed":
+	case QueuePending, QueueCompleted, QueueFailed:
 	default:
 		return ActionQueueItem{}, fmt.Errorf("invalid queue status %q", status)
 	}
@@ -1678,6 +1806,12 @@ func (s *Store) UpdateQueueStatus(id int64, status, errMsg string) (ActionQueueI
 			continue
 		}
 		q := s.state.ActionQueue[i]
+		if q.Status == QueueDraft && st == QueuePending {
+			if missing := missingFields(q); len(missing) > 0 {
+				return ActionQueueItem{}, fmt.Errorf("this draft cannot run yet: it needs %s", strings.Join(missing, " and "))
+			}
+			s.appendActivityLocked("queue_approved", fmt.Sprintf("Approved action #%d: %s", q.ID, q.Action), "")
+		}
 		q.Status = st
 		q.Error = strings.TrimSpace(errMsg)
 		if st == "completed" {
@@ -1939,6 +2073,9 @@ func cloneExtensionSession(e ExtensionSession) ExtensionSession {
 }
 
 func cloneQueueItem(q ActionQueueItem) ActionQueueItem {
+	if q.Status == QueueDraft {
+		q.Missing = missingFields(q)
+	}
 	q.Payload = cloneMap(q.Payload)
 	q.CompletedAt = cloneTimePtr(q.CompletedAt)
 	return q

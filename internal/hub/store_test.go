@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -357,5 +358,64 @@ func TestStoreLabelValidationMultiUnitStockClearFieldsAndIDRepair(t *testing.T) 
 	created, err := repaired.CreateInventory(InventoryItem{Title: "New Item", Price: 20})
 	if err != nil || created.ID != 11 {
 		t.Fatalf("expected repaired NextInvID to allocate ID 11, got %+v err=%v", created, err)
+	}
+}
+
+func TestDraftsWaitForApproval(t *testing.T) {
+	st, err := NewStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.DraftAction("mass_follow", SourceAgent, nil); err == nil {
+		t.Fatal("a disallowed action was drafted")
+	}
+	draft, created, err := st.DraftAction("update_price", SourceAgent, map[string]any{"item_id": 5.0, "price": 12.5})
+	if err != nil || !created || draft.Status != QueueDraft || len(draft.Missing) != 0 {
+		t.Fatalf("draft = %+v created=%v err=%v", draft, created, err)
+	}
+	if again, created, err := st.DraftAction("update_price", SourceAgent, map[string]any{"item_id": "5", "price": 11}); err != nil || created || again.ID != draft.ID {
+		t.Fatalf("the same item was drafted twice: %+v created=%v err=%v", again, created, err)
+	}
+	if _, err := st.UpdateQueueStatus(draft.ID, QueueDraft, ""); err == nil {
+		t.Fatal("status draft was accepted as an update")
+	}
+	approved, err := st.UpdateQueueStatus(draft.ID, QueuePending, "")
+	if err != nil || approved.Status != QueuePending {
+		t.Fatalf("approve: %+v err=%v", approved, err)
+	}
+
+	blocked, _, err := st.DraftAction("send_offer", SourceAgent, map[string]any{"item_id": 6, "offer_price": 10})
+	if err != nil || !slices.Equal(blocked.Missing, []string{"transaction_id"}) {
+		t.Fatalf("missing fields = %v err=%v", blocked.Missing, err)
+	}
+	if _, err := st.UpdateQueueStatus(blocked.ID, QueuePending, ""); err == nil {
+		t.Fatal("an incomplete draft was approved")
+	}
+	if done, err := st.UpdateQueueStatus(blocked.ID, QueueCompleted, ""); err != nil || done.CompletedAt == nil {
+		t.Fatalf("a draft the user handled on Vinted could not be completed: %v", err)
+	}
+}
+
+func TestDraftLimits(t *testing.T) {
+	st, err := NewStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxAutoDrafts + 3 {
+		if _, _, err := st.DraftAction("send_offer", SourceWatch, map[string]any{"item_id": i + 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, stats := st.ListQueue(QueueDraft)
+	if stats.Draft != maxAutoDrafts || payloadText(items[0].Payload, "item_id") != "4" {
+		t.Fatalf("kept %d drafts starting at item %v, want the newest %d", stats.Draft, items[0].Payload["item_id"], maxAutoDrafts)
+	}
+	for i := range maxAgentDrafts {
+		if _, _, err := st.DraftAction("delete_listing", SourceAgent, map[string]any{"item_id": i + 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := st.DraftAction("delete_listing", SourceAgent, map[string]any{"item_id": 9999}); err == nil {
+		t.Fatal("agent drafts have no limit")
 	}
 }

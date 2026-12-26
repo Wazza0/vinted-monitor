@@ -217,6 +217,8 @@ impl Server {
         }
         let child = command
             .current_dir(&store.dir)
+            // This hub only listens on this machine, and the app does not send a token.
+            .env_remove("VINTED_MONITOR_API_TOKEN")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)

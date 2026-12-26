@@ -6,8 +6,30 @@ import (
 	"strings"
 )
 
+// Envelope holds the error fields Vinted can include in a 200 response.
+type Envelope struct {
+	Code    APICode `json:"code,omitempty"`
+	Message string  `json:"message,omitempty"`
+}
+
+func (e *Envelope) apiError() (int, string) { return int(e.Code), e.Message }
+
+// APICode is Vinted's in-band status, where zero means success. A value that is not a
+// number is ignored so that it can never make a usable response fail to decode.
+type APICode int
+
+func (c *APICode) UnmarshalJSON(data []byte) error {
+	n, err := strconv.Atoi(strings.Trim(string(data), `"`))
+	if err != nil {
+		n = CodeSuccess
+	}
+	*c = APICode(n)
+	return nil
+}
+
 // CatalogResponse matches the JSON returned by GET /svc-catalogue/items.
 type CatalogResponse struct {
+	Envelope
 	Items      []Item     `json:"items"`
 	Pagination Pagination `json:"pagination"`
 }
@@ -35,6 +57,50 @@ type Item struct {
 	User           User    `json:"user"`
 	Photo          Photo   `json:"photo"`
 	ItemBox        ItemBox `json:"item_box"`
+	// Photos is only decoded to be counted.
+	Photos []struct{} `json:"photos,omitempty"`
+}
+
+// lineSeparator splits the size from the condition in ItemBox.SecondLine.
+const lineSeparator = " \u00b7 "
+
+// SizeAndCondition splits Vinted's combined line. Items without a size carry only a condition.
+// Known condition labels come back in English, because the anonymous session is always
+// served French ones.
+func (it Item) SizeAndCondition() (size, condition string) {
+	size, condition, ok := cutLast(strings.TrimSpace(it.ItemBox.SecondLine), lineSeparator)
+	if !ok {
+		size, condition = "", size
+	}
+	condition = strings.TrimSpace(condition)
+	if label, ok := conditionLabels[strings.ToLower(condition)]; ok {
+		condition = label
+	}
+	return strings.TrimSpace(size), condition
+}
+
+// Details is the size and condition as one line, with the condition in English.
+func (it Item) Details() string {
+	size, condition := it.SizeAndCondition()
+	if size == "" {
+		return condition
+	}
+	return size + lineSeparator + condition
+}
+
+func cutLast(s, sep string) (before, after string, found bool) {
+	if i := strings.LastIndex(s, sep); i >= 0 {
+		return s[:i], s[i+len(sep):], true
+	}
+	return s, "", false
+}
+
+var conditionLabels = map[string]string{
+	"neuf avec étiquette": "New with tags",
+	"neuf sans étiquette": "New without tags",
+	"très bon état":       "Very good",
+	"bon état":            "Good",
+	"satisfaisant":        "Satisfactory",
 }
 
 // Money decodes string or numeric amounts cleanly.

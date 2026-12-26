@@ -60,7 +60,7 @@ function drawBadges(st) {
   badge("nav-badge-deals", st.hub_counts?.open_deals);
   badge("nav-badge-orders", st.hub_counts?.to_ship);
   badge("nav-badge-inventory", st.hub_counts?.needs_cost);
-  badge("nav-badge-queue", st.queue_stats?.pending);
+  badge("nav-badge-queue", (st.queue_stats?.pending || 0) + (st.queue_stats?.draft || 0));
 }
 
 async function pollState() {

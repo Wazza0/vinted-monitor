@@ -107,13 +107,13 @@ func TestListenWebUIFailFastAndNonLoopbackWarning(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	if _, err := listenWebUI(occupied.Addr().String(), logger); err == nil {
+	if _, err := listenWebUI(occupied.Addr().String(), false, logger); err == nil {
 		t.Fatalf("expected fail-fast bind error on occupied address %s", occupied.Addr())
 	}
 
 	// Non-loopback bind emits warning.
 	logs.Reset()
-	ln, err := listenWebUI("0.0.0.0:0", logger)
+	ln, err := listenWebUI("0.0.0.0:0", false, logger)
 	if err != nil {
 		t.Fatalf("listenWebUI 0.0.0.0:0: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestListenWebUIFailFastAndNonLoopbackWarning(t *testing.T) {
 
 	// Loopback bind does not warn.
 	logs.Reset()
-	ln2, err := listenWebUI("127.0.0.1:0", logger)
+	ln2, err := listenWebUI("127.0.0.1:0", false, logger)
 	if err != nil {
 		t.Fatalf("listenWebUI 127.0.0.1:0: %v", err)
 	}
@@ -157,6 +157,7 @@ func TestRunOnceExcludesWebUIAndRunStartsWebUI(t *testing.T) {
 	err = run(
 		context.Background(),
 		[]string{"-once", "-emit-initial", "-web", "-web-addr", occupied.Addr().String(), "-market", "uk"},
+		strings.NewReader(""),
 		&stdout,
 		&stderr,
 		factory,
@@ -195,7 +196,7 @@ func TestRunOnceExcludesWebUIAndRunStartsWebUI(t *testing.T) {
 	var runStdout, runStderr syncBuffer
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, []string{"-config", cfgPath}, &runStdout, &runStderr, factory)
+		done <- run(ctx, []string{"-config", cfgPath}, strings.NewReader(""), &runStdout, &runStderr, factory)
 	}()
 
 	deadline := time.Now().Add(3 * time.Second)

@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/Wazza0/vinted-monitor/internal/automation"
 	"github.com/Wazza0/vinted-monitor/internal/config"
 	"github.com/Wazza0/vinted-monitor/internal/hub"
 	"github.com/Wazza0/vinted-monitor/internal/monitor"
@@ -58,19 +59,22 @@ func run(ctx context.Context, addr string, every time.Duration) error {
 	dispatcher := notify.NewDispatcher(cfg.Notifiers, io.Discard, logger)
 	defer dispatcher.Close()
 
-	runner, err := monitor.NewRunner(cfg, monitor.NewMultiEmitter(dispatcher, history), logger,
-		func(m vinted.Market) (*vinted.Client, error) {
-			return vinted.NewClient(vinted.ClientConfig{Market: m, WebBaseURL: backendURL, APIBaseURL: backendURL})
-		})
-	if err != nil {
-		return err
-	}
 	store, err := hub.NewStore("")
 	if err != nil {
 		return err
 	}
 	if err := seedStore(store); err != nil {
 		return fmt.Errorf("seed demo data: %w", err)
+	}
+	rules := automation.New(store, logger)
+	defer rules.Close()
+
+	runner, err := monitor.NewRunner(cfg, monitor.NewMultiEmitter(dispatcher, history, rules), logger,
+		func(m vinted.Market) (*vinted.Client, error) {
+			return vinted.NewClient(vinted.ClientConfig{Market: m, WebBaseURL: backendURL, APIBaseURL: backendURL})
+		})
+	if err != nil {
+		return err
 	}
 	server, err := webui.NewServer(webui.ServerOptions{
 		Config: cfg, Runner: runner, Notifier: dispatcher, History: history, Hub: store, Logger: logger,
@@ -120,7 +124,7 @@ func demoConfig() *config.Config {
 			{Name: "Nike under £30", Market: "uk", Brands: []string{"Nike"}, MaxPrice: price(30),
 				Exclude: []string{"kids"}, ResalePrice: price(34), ExcludePromoted: true},
 			{Name: "Arc'teryx shells", Market: "uk", Mode: config.ModeQuery, PerPage: 24, ResalePrice: price(165),
-				Query: config.QueryConfig{SearchText: "arcteryx", PriceTo: price(140)}},
+				Query: config.QueryConfig{SearchText: "arcteryx", PriceTo: price(140)}, AutoQueueOffer: true, AutoSaveMinProfit: price(60)},
 			{Name: "Levi's FR", Market: "fr", Brands: []string{"Levi's"}, MaxPrice: price(35), ResalePrice: price(48)},
 			{Name: "Leather bags", Market: "uk", IncludeAny: []string{"bag"}, MaxPrice: price(80), Enabled: &off},
 		},

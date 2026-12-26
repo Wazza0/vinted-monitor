@@ -58,14 +58,15 @@ type listing struct {
 
 // marketplace is a tiny stand-in for Vinted's public catalogue API.
 type marketplace struct {
-	mu       sync.RWMutex
-	rng      *rand.Rand
-	nextID   int64
-	listings []listing // newest first
+	reference *http.ServeMux
+	mu        sync.RWMutex
+	rng       *rand.Rand
+	nextID    int64
+	listings  []listing // newest first
 }
 
 func newMarketplace() *marketplace {
-	m := &marketplace{rng: rand.New(rand.NewPCG(7, 11)), nextID: 7_400_000_000}
+	m := &marketplace{rng: rand.New(rand.NewPCG(7, 11)), nextID: 7_400_000_000, reference: referenceData()}
 	for range 420 {
 		m.add()
 	}
@@ -103,6 +104,7 @@ func (m *marketplace) add() {
 		TotalItemPrice: vinted.Money{Amount: strconv.FormatFloat(total, 'f', 2, 64), CurrencyCode: "GBP"},
 		FavouriteCount: m.rng.IntN(12),
 		User:           vinted.User{ID: int64(9000 + m.rng.IntN(len(sellers))), Login: sellers[m.rng.IntN(len(sellers))]},
+		Photos:         make([]struct{}, 1+m.rng.IntN(8)),
 		Photo:          vinted.Photo{URL: fmt.Sprintf("/demo/img/%s-%d.svg", t.kind, m.rng.IntN(len(garmentColors)))},
 		ItemBox:        vinted.ItemBox{FirstLine: t.brand, SecondLine: size + " · " + conditions[m.rng.IntN(len(conditions))]},
 	}
@@ -114,6 +116,10 @@ func (m *marketplace) add() {
 }
 
 func (m *marketplace) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/svc-filters/") || strings.HasPrefix(r.URL.Path, "/svc-navigation/") {
+		m.reference.ServeHTTP(w, r)
+		return
+	}
 	if r.URL.Path != "/svc-catalogue/items" {
 		http.SetCookie(w, &http.Cookie{Name: "access_token_web", Value: "demo", Path: "/"})
 		w.WriteHeader(http.StatusOK)

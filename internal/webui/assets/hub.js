@@ -750,7 +750,7 @@ function drawExtension() {
 }
 
 const ACTIONS = {
-  update_price: (p) => `Set item ${p.item_id} to ${money(p.price, p.currency)}`, send_offer: (p) => `Offer ${money(p.offer_price, p.currency)} on order ${p.transaction_id}`,
+  update_price: (p) => `Set item ${p.item_id} to ${money(p.price, p.currency)}`, send_offer: (p) => `Offer ${money(p.offer_price, p.currency)} on ${p.title || `order ${p.transaction_id}`}`,
   send_message: () => "Send a message", reply_review: () => "Reply to a review", accept_offer: (p) => `Accept offer ${p.transaction_id}`,
   reject_offer: (p) => `Decline offer ${p.transaction_id}`, generate_label: (p) => `Create label for order ${p.transaction_id}`, delete_listing: (p) => `Delete listing ${p.item_id}`,
 };
@@ -762,17 +762,46 @@ async function queueAction(action, payload) {
   counts();
 }
 
+const QUEUE_STATUS = { pending: ["idle", "Waiting"], completed: ["ok", "Done"], failed: ["err", "Failed"] };
+
+/** Drafts come from watches and agents. They only run once approved here. */
+function draftButtons(q) {
+  const update = (state, message) => (e) => busy(e.currentTarget, async () => {
+    await api(`/api/hub/queue/${q.id}`, { method: "PATCH", body: { status: state } });
+    toast(message);
+    await loadQueue();
+    counts();
+  });
+  if (!q.missing?.length) return [h("button", { type: "button", class: "link-btn", onclick: update("pending", "Approved. Use Run all to send it.") }, "Approve")];
+  // Vinted only takes offers inside a conversation, so a new listing's offer is sent by hand.
+  return [
+    safeURL(q.payload?.url) && extLink(q.payload.url, { class: "link-btn" }, "Open listing"),
+    h("button", { type: "button", class: "link-btn", onclick: update("completed", "Marked as done") }, "Mark done"),
+  ];
+}
+
+function queueNote(q) {
+  const p = q.payload || {};
+  if (q.error) return q.error;
+  if (q.status !== "draft") return timeAgo(q.created_at, { long: true });
+  const from = q.source === "agent" ? "Drafted by an agent" : p.watch ? `Drafted by ${p.watch}` : "Draft";
+  return [`${from}, ${ago(q.created_at, { long: true })}`, p.est_profit != null && `about ${money(p.est_profit, p.currency)} profit`].filter(Boolean).join(", ");
+}
+
 async function loadQueue() {
   const { items = [], stats = {} } = await api("/api/hub/queue");
   $("btn-drain-queue").hidden = !stats.pending;
-  fill($("queue-list"), ...(items.length ? items.map((q) => h("div", { class: "row" },
-    h("div", { class: "row-main" }, h("strong", null, ACTIONS[q.action]?.(q.payload || {}) || q.action), h("small", null, q.error || timeAgo(q.created_at, { long: true }))),
-    status(q.status === "completed" ? "ok" : q.status === "failed" ? "err" : "idle", { pending: "Waiting", completed: "Done", failed: "Failed" }[q.status] || q.status),
+  const list = [...items.filter((q) => q.status === "draft").reverse(), ...items.filter((q) => q.status !== "draft")];
+  fill($("queue-list"), ...(list.length ? list.map((q) => h("div", { class: "row" },
+    h("div", { class: "row-main" }, h("strong", null, ACTIONS[q.action]?.(q.payload || {}) || q.action), h("small", null, queueNote(q))),
+    q.status === "draft"
+      ? h("div", { class: "row-actions" }, ...draftButtons(q))
+      : status(...(QUEUE_STATUS[q.status] || ["idle", q.status])),
     deleteButton("Remove action", async () => {
       await api(`/api/hub/queue/${q.id}`, { method: "DELETE" });
       await loadQueue();
       counts();
-    }))) : [empty("Nothing queued", "Price changes made without the extension wait here.")]));
+    }))) : [empty("Nothing queued", "Drafted offers, and price changes made without the extension, wait here.")]));
 }
 
 async function drainQueue() {

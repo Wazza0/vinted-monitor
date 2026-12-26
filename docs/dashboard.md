@@ -48,13 +48,19 @@ Requests run inside your Vinted tab and go only to Vinted. Cookies are never rea
 
 Actions you queue while no Vinted tab is open wait in **Tools** until you run them.
 
+Drafts from watches and AI agents wait there too:
+
+- **Approve** moves a draft into the queue. **Run all** sends it.
+- **Open listing** is for offers on new listings. Send the offer on Vinted, then press **Mark done**.
+
 ## Your data
 
 Deals, inventory and orders are saved to the file set by `web_ui.data_path` or `-hub-data`. **Tools** has CSV exports for spreadsheets and a full JSON backup. To restore a backup, stop the program and start it with `-hub-data` pointing at that file.
 
 ## Security
 
-- There is no login. The dashboard listens on `127.0.0.1` by default, so only your computer can reach it. Put an authenticated reverse proxy in front before listening on any other address.
+- There is no login by default. The dashboard listens on `127.0.0.1`, so only your computer can reach it.
+- Before listening on any other address, set a [token](http-api.md#token) and put HTTPS in front.
 - Changes sent from other websites are refused. The extension can only reach `/api/ext/*`.
 - Pages load no outside scripts, fonts or styles. The only outside requests your browser makes are for listing photos from Vinted.
 - Stored secrets are masked in the dashboard and removed from logs.

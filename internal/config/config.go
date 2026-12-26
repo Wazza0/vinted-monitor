@@ -40,6 +40,10 @@ const (
 	MaxProxyEntries          = 500
 	MaxMuteEntries           = 500
 	MinMuteKeywordLength     = 2
+	DefaultSellerPerPage     = 20
+	// MinSellerInterval is the fastest a seller watch polls. New stock from one seller is
+	// rare, so checking a profile more often than this only adds load.
+	MinSellerInterval = time.Minute
 )
 
 const (
@@ -55,6 +59,8 @@ const (
 const (
 	ModeBroad = "broad"
 	ModeQuery = "query"
+	// ModeSeller follows one member's profile, set by WatchConfig.SellerID.
+	ModeSeller = "seller"
 )
 
 // Duration wraps time.Duration for clean JSON string decoding (e.g. "2s").
@@ -412,6 +418,31 @@ type WatchConfig struct {
 	// lets the dashboard and alerts show estimated profit on every match.
 	ResalePrice *float64 `json:"resale_price,omitempty"`
 	Notifiers   []string `json:"notifiers,omitempty"`
+	// SellerID is the Vinted member that a "seller" watch follows.
+	SellerID int64 `json:"seller_id,omitempty"`
+	// AutoSaveDeal adds matches to the hub's deals when their estimated profit reaches
+	// AutoSaveMinProfit, which defaults to zero.
+	AutoSaveDeal      bool     `json:"auto_save_deal,omitempty"`
+	AutoSaveMinProfit *float64 `json:"auto_save_min_profit,omitempty"`
+	// AutoQueueOffer drafts an offer in the hub's action queue when the offer price would
+	// reach the same profit. Drafts wait for the user and are never sent automatically.
+	AutoQueueOffer bool `json:"auto_queue_offer,omitempty"`
+}
+
+// Automation is the part of a watch that acts on its matches inside the hub.
+type Automation struct {
+	SaveDeal   bool
+	QueueOffer bool
+	MinProfit  float64
+}
+
+// Automation returns the watch's hub rules with defaults applied.
+func (w WatchConfig) Automation() Automation {
+	a := Automation{SaveDeal: w.AutoSaveDeal, QueueOffer: w.AutoQueueOffer}
+	if w.AutoSaveMinProfit != nil {
+		a.MinProfit = *w.AutoSaveMinProfit
+	}
+	return a
 }
 
 // IsEnabled reports whether the watch is active (defaults to true when unset).
@@ -507,12 +538,18 @@ func (c *Config) ApplyDefaults() {
 		if c.Watches[i].Market == "" {
 			c.Watches[i].Market = "uk"
 		}
+		c.Watches[i].Mode = strings.ToLower(strings.TrimSpace(c.Watches[i].Mode))
 		if c.Watches[i].Mode == "" {
 			c.Watches[i].Mode = ModeBroad
+			if c.Watches[i].SellerID > 0 {
+				c.Watches[i].Mode = ModeSeller
+			}
 		}
-		c.Watches[i].Mode = strings.ToLower(strings.TrimSpace(c.Watches[i].Mode))
 		if c.Watches[i].PerPage <= 0 {
 			c.Watches[i].PerPage = DefaultPerPage
+			if c.Watches[i].Mode == ModeSeller {
+				c.Watches[i].PerPage = DefaultSellerPerPage
+			}
 		}
 		if c.Watches[i].PerPage > MaxPerPage {
 			c.Watches[i].PerPage = MaxPerPage
@@ -579,8 +616,11 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("watches[%d]: duplicate name %q", i, w.Name)
 		}
 		watchNames[w.Name] = struct{}{}
-		if w.Mode != ModeBroad && w.Mode != ModeQuery {
-			return fmt.Errorf("watch %q: mode must be %q or %q", w.Name, ModeBroad, ModeQuery)
+		if w.Mode != ModeBroad && w.Mode != ModeQuery && w.Mode != ModeSeller {
+			return fmt.Errorf("watch %q: mode must be %q, %q or %q", w.Name, ModeBroad, ModeQuery, ModeSeller)
+		}
+		if (w.Mode == ModeSeller) != (w.SellerID > 0) {
+			return fmt.Errorf("watch %q: seller_id and mode %q go together", w.Name, ModeSeller)
 		}
 		if w.MinPrice != nil && w.MaxPrice != nil && *w.MinPrice > *w.MaxPrice {
 			return fmt.Errorf("watch %q: min_price cannot exceed max_price", w.Name)
@@ -590,6 +630,12 @@ func (c *Config) Validate() error {
 		}
 		if p := w.ResalePrice; p != nil && (math.IsNaN(*p) || math.IsInf(*p, 0) || *p < 0) {
 			return fmt.Errorf("watch %q: resale_price must be zero or more", w.Name)
+		}
+		if p := w.AutoSaveMinProfit; p != nil && (math.IsNaN(*p) || math.IsInf(*p, 0) || *p < 0) {
+			return fmt.Errorf("watch %q: auto_save_min_profit must be zero or more", w.Name)
+		}
+		if (w.AutoSaveDeal || w.AutoQueueOffer) && (w.ResalePrice == nil || *w.ResalePrice <= 0) {
+			return fmt.Errorf("watch %q: auto_save_deal and auto_queue_offer need a resale_price to estimate profit", w.Name)
 		}
 		for _, target := range w.Notifiers {
 			if _, ok := notifierNames[target]; !ok {
@@ -727,6 +773,10 @@ func (c *Config) Clone() *Config {
 				v := *w.ResalePrice
 				wc.ResalePrice = &v
 			}
+			if w.AutoSaveMinProfit != nil {
+				v := *w.AutoSaveMinProfit
+				wc.AutoSaveMinProfit = &v
+			}
 			if w.Query.PriceFrom != nil {
 				v := *w.Query.PriceFrom
 				wc.Query.PriceFrom = &v
@@ -769,7 +819,7 @@ var catalogQueryParamToAttr = map[string]string{
 	"material_id":    "material",
 }
 
-// ParseCatalogURL converts a browser Vinted catalog URL into a WatchConfig.
+// ParseCatalogURL converts a Vinted catalog or member profile URL into a WatchConfig.
 func ParseCatalogURL(rawURL string) (WatchConfig, error) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
@@ -794,6 +844,9 @@ func ParseCatalogURL(rawURL string) (WatchConfig, error) {
 
 	params := u.Query()
 	cleanPath := strings.TrimSpace(u.Path)
+	if member, ok := strings.CutPrefix(cleanPath, "/member/"); ok {
+		return sellerWatch(market, member)
+	}
 	isCatalogPath := cleanPath == "/catalog" || strings.HasPrefix(cleanPath, "/catalog/")
 	isRootWithQuery := (cleanPath == "" || cleanPath == "/") && len(params) > 0
 	if !isCatalogPath && !isRootWithQuery {
@@ -906,6 +959,28 @@ func ParseCatalogURL(rawURL string) (WatchConfig, error) {
 	}, nil
 }
 
+// sellerWatch builds a watch from the "<id>-<login>" part of a member profile URL.
+func sellerWatch(market vinted.Market, member string) (WatchConfig, error) {
+	member, _, _ = strings.Cut(member, "/")
+	id, login, ok := extractLeadingCatalogID(member)
+	if !ok {
+		return WatchConfig{}, fmt.Errorf("member URL must look like /member/<id>-<name>")
+	}
+	name := slugifyWatchName(login)
+	if name == "" {
+		name = strconv.Itoa(id)
+	}
+	enabled := true
+	return WatchConfig{
+		Name:     market.Code + "-seller-" + name,
+		Market:   market.Code,
+		Enabled:  &enabled,
+		Mode:     ModeSeller,
+		SellerID: int64(id),
+		PerPage:  DefaultSellerPerPage,
+	}, nil
+}
+
 func extractLeadingCatalogID(segment string) (int, string, bool) {
 	i := 0
 	for i < len(segment) && segment[i] >= '0' && segment[i] <= '9' {
@@ -1015,5 +1090,8 @@ func (w WatchConfig) EncodeQuery() string {
 
 // FeedKey identifies a shareable upstream catalog feed across watches.
 func (w WatchConfig) FeedKey() string {
+	if w.Mode == ModeSeller {
+		return w.Market + "|seller|" + strconv.FormatInt(w.SellerID, 10)
+	}
 	return w.Market + "|" + w.EncodeQuery()
 }

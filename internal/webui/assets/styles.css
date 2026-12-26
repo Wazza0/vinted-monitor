@@ -541,6 +541,7 @@ td .favs { display: flex !important; justify-content: flex-end; }
 /* Forms */
 .form { display: grid; gap: 14px; }
 .form > h3 { margin-bottom: -4px; }
+#queue-list { max-height: 480px; overflow-y: auto; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
 .fields.three { grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .fields + .switch-row { margin-top: 12px; }

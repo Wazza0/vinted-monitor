@@ -265,7 +265,7 @@ func (d *Dispatcher) writeStdout(format string, ev monitor.Event) error {
 	}
 
 	price := formatMoney(ev.Item.Price.Amount, ev.Item.Price.CurrencyCode)
-	meta := joinNonEmpty(" | ", ev.Item.ItemBox.FirstLine, ev.Item.ItemBox.SecondLine)
+	meta := joinNonEmpty(" | ", ev.Item.ItemBox.FirstLine, ev.Item.Details())
 	line := fmt.Sprintf("[%s] %s | %s | %s", ev.Watch, ev.Item.Title, price, ev.ItemURL)
 	if meta != "" {
 		line = fmt.Sprintf("[%s] %s | %s | %s | %s", ev.Watch, ev.Item.Title, meta, price, ev.ItemURL)
@@ -501,7 +501,7 @@ func buildWebhookPayload(ev monitor.Event) webhookPayload {
 		TotalPrice: ev.Item.TotalItemPrice.Amount,
 		Currency:   ev.Item.Price.CurrencyCode,
 		Brand:      ev.Item.ItemBox.FirstLine,
-		Details:    ev.Item.ItemBox.SecondLine,
+		Details:    ev.Item.Details(),
 		Seller:     ev.Item.User.Login,
 		SellerID:   ev.Item.User.ID,
 		Promoted:   ev.Item.Promoted,
@@ -551,8 +551,8 @@ func buildDiscordPayload(ev monitor.Event) map[string]any {
 	if ev.Item.ItemBox.FirstLine != "" {
 		fields = append(fields, discordField{Name: "Brand", Value: ev.Item.ItemBox.FirstLine, Inline: true})
 	}
-	if ev.Item.ItemBox.SecondLine != "" {
-		fields = append(fields, discordField{Name: "Details", Value: ev.Item.ItemBox.SecondLine, Inline: true})
+	if ev.Item.Details() != "" {
+		fields = append(fields, discordField{Name: "Details", Value: ev.Item.Details(), Inline: true})
 	}
 	if ev.Item.User.Login != "" {
 		fields = append(fields, discordField{Name: "Seller", Value: "@" + ev.Item.User.Login, Inline: true})
@@ -698,7 +698,7 @@ func buildTelegramHTML(ev monitor.Event, maxRunes int) string {
 			}
 		}
 		if detailsMax > 0 {
-			if det := html.EscapeString(truncateRunes(strings.TrimSpace(ev.Item.ItemBox.SecondLine), detailsMax)); det != "" {
+			if det := html.EscapeString(truncateRunes(strings.TrimSpace(ev.Item.Details()), detailsMax)); det != "" {
 				lines = append(lines, "Details: "+det)
 			}
 		}
@@ -818,7 +818,7 @@ func buildSlackPayload(ev monitor.Event) map[string]any {
 			"text": "*Brand*\n" + escapeSlackMrkdwn(brand),
 		})
 	}
-	if details := strings.TrimSpace(ev.Item.ItemBox.SecondLine); details != "" {
+	if details := strings.TrimSpace(ev.Item.Details()); details != "" {
 		fields = append(fields, map[string]any{
 			"type": "mrkdwn",
 			"text": "*Details*\n" + escapeSlackMrkdwn(details),

@@ -25,8 +25,10 @@ func TestConditionAndColorLookups(t *testing.T) {
 	if id, ok := ColorID("gray"); !ok || id != 3 {
 		t.Fatalf("expected alias gray=3, got %d %v", id, ok)
 	}
-	if id, ok := ColorID("multicolor"); !ok || id != 13 {
-		t.Fatalf("expected alias multicolor=13, got %d %v", id, ok)
+	for name, want := range map[string]int{"multicolor": 15, "red": 7, "blue": 9, "Light blue": 26} {
+		if id, ok := ColorID(name); !ok || id != want {
+			t.Fatalf("expected %s=%d, got %d %v", name, want, id, ok)
+		}
 	}
 	if key, ok := ColorKey(1); !ok || key != "black" {
 		t.Fatalf("expected 1=black, got %q %v", key, ok)

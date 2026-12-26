@@ -33,7 +33,7 @@ Anything marked *live* can also be changed in the dashboard without a restart, a
 | `name` | required | Shown on matches and in alerts. Must be unique. |
 | `market` | `uk` | Country code. Run with `-list-markets` to see all 28. |
 | `enabled` | `true` | |
-| `mode` | `broad` | `broad` or `query`, see below. |
+| `mode` | `broad` | `broad`, `query` or `seller`, see below. |
 | `brands` | | Any of these brands. The full brand name must match, ignoring case. |
 | `include_all` | | Every word must appear. |
 | `include_any` | | At least one word must appear. |
@@ -45,10 +45,14 @@ Anything marked *live* can also be changed in the dashboard without a restart, a
 | `notifiers` | all | Names of the [channels](#alert-channels) to alert. |
 | `per_page` | `96` | Listings per request, up to 96. |
 | `query` | | Server-side filters for `query` mode. |
+| `seller_id` | | The member to follow in `seller` mode. |
+| `auto_save_deal` | `false` | Save profitable matches to Deals. Needs `resale_price`. |
+| `auto_queue_offer` | `false` | Draft an offer for you to approve. Needs `resale_price`. |
+| `auto_save_min_profit` | `0` | Least estimated profit for the two settings above. |
 
 Estimated profit is `resale_price` minus the total price including buyer protection. Postage is not known at that point, so it is not included.
 
-### Broad or query?
+### Broad, query or seller?
 
 **`broad`** watches in the same market share one feed of all new listings and filter it on your machine. Ten broad watches cost the same as one, so prefer this.
 
@@ -64,12 +68,38 @@ Estimated profit is `resale_price` minus the total price including buyer protect
     "search_text": "arcteryx",
     "price_to": 250,
     "currency": "GBP",
-    "attribute_ids": { "brand": [53] }
+    "attribute_ids": { "catalog": [1206] }
   }
 }
 ```
 
-The quickest way to write one is to search on Vinted, copy the address, and paste it into **Watches** in the dashboard.
+The quickest way to write one is to search on Vinted, copy the address, and paste it into **Watches** in the dashboard. To find an ID by name, use **Find a filter by name** in the watch editor, or [`/api/filters/search`](http-api.md#filter-ids).
+
+**`seller`** follows one member's profile. Paste their profile address into **Watches**, or set `seller_id` to the number in it. Profiles are checked at most once a minute, and all your other filters still apply.
+
+```json
+{ "name": "Alex's wardrobe", "market": "uk", "mode": "seller", "seller_id": 12345678 }
+```
+
+### Automatic deals and offers
+
+```json
+{
+  "name": "Carhartt jackets",
+  "market": "uk",
+  "brands": ["Carhartt"],
+  "include_any": ["jacket"],
+  "resale_price": 90,
+  "auto_save_deal": true,
+  "auto_queue_offer": true,
+  "auto_save_min_profit": 20
+}
+```
+
+- **`auto_save_deal`** saves the listing with its total cost and your resale price filled in. A deal you already have is left alone.
+- **`auto_queue_offer`** works out an offer from your offer rules, and drafts it if buying at that price makes the minimum profit.
+- **Drafts are never sent.** They wait in **Tools** until you act on them. The newest 50 are kept.
+- Both need the hub, so run with `-web`, `-headless` or `-mcp`.
 
 ## Muting
 
@@ -147,7 +177,14 @@ Every channel also accepts `enabled` and `timeout` (default `8s`). Telegram acce
 | `adaptive_per_page` | `false` | Request fewer listings in quiet periods. |
 | `min_per_page` | `24` | Lower limit for the setting above. |
 
-`challenge_cooldown` (default `5m`, a top-level key) is how long a feed pauses after a verification challenge.
+### When Vinted blocks a connection
+
+`challenge_cooldown` (default `5m`, a top-level key) is the first pause after a verification challenge.
+
+- Each block in a row doubles the pause, up to 30 minutes.
+- `Retry-After` is always honoured.
+- After the pause, one test request goes out. If it works, polling resumes. If not, the pause gets longer.
+- All feeds in a market share a connection, so they pause together. With a proxy pool, only the blocked proxy rests.
 
 ## Direct or proxy
 
@@ -211,7 +248,10 @@ A proxy that keeps failing rests while the others carry on, and the feed slows t
 | `history_size` | `200` | Matches kept in memory for the stream. |
 | `data_path` | | File for deals, inventory and orders. **Without it they are lost when the program stops.** |
 
-If `VINTED_HUB_EXT_SECRET` is set in the environment, the extension must send the same value.
+| Environment variable | Meaning |
+| --- | --- |
+| `VINTED_MONITOR_API_TOKEN` | Require this [token](http-api.md#token) on the dashboard and API. |
+| `VINTED_HUB_EXT_SECRET` | Require this value from the extension. |
 
 ## Other settings
 
@@ -231,6 +271,10 @@ If `VINTED_HUB_EXT_SECRET` is set in the environment, the extension must send th
 | `-config FILE` | Use a config file. |
 | `-market`, `-brands`, `-keywords`, `-max-price`, `-per-page`, `-interval`, `-format` | Describe one watch without a config file. |
 | `-web`, `-web-addr ADDR` | Turn on the dashboard, optionally on another address. |
+| `-headless` | Serve the [HTTP API](http-api.md) without the dashboard. |
+| `-api-token TOKEN` | Require a token. `VINTED_MONITOR_API_TOKEN` does the same and stays out of process lists. |
+| `-mcp` | Serve [MCP](mcp.md) on stdin and stdout for AI agents. |
+| `-mcp-url URL` | Connect `-mcp` to a monitor that is already running. |
 | `-hub-data FILE` | Where to save deals, inventory and orders. |
 | `-proxy-mode MODE` | `direct` or `proxy`. |
 | `-proxy LIST` | Add proxies, separated by commas. Turns proxy mode on unless `-proxy-mode` says otherwise. |

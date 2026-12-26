@@ -12,6 +12,7 @@ type Rule struct {
 	Name            string
 	Notifiers       []string
 	ResalePrice     *float64
+	Automation      config.Automation
 	includeAll      []string
 	includeAny      []string
 	exclude         []string
@@ -34,6 +35,7 @@ func NewRule(w config.WatchConfig) Rule {
 		Name:            w.Name,
 		Notifiers:       w.Notifiers,
 		ResalePrice:     w.ResalePrice,
+		Automation:      w.Automation(),
 		includeAll:      normalizeTerms(w.IncludeAll),
 		includeAny:      normalizeTerms(w.IncludeAny),
 		exclude:         normalizeTerms(w.Exclude),
@@ -137,8 +139,11 @@ func (m *MuteList) Match(it vinted.Item) bool {
 	return false
 }
 
+// searchText is what keywords are matched against. The condition is added in English because
+// anonymous sessions receive it in French.
 func searchText(it vinted.Item) string {
-	return strings.ToLower(it.Title + " " + it.ItemBox.FirstLine + " " + it.ItemBox.SecondLine)
+	_, condition := it.SizeAndCondition()
+	return strings.ToLower(it.Title + " " + it.ItemBox.FirstLine + " " + it.ItemBox.SecondLine + " " + condition)
 }
 
 func normalizeTerms(terms []string) []string {

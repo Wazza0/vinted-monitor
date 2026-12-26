@@ -25,10 +25,11 @@ Open <http://127.0.0.1:8085>. Every listing is made up.
 
 [Download the latest release](https://github.com/Wazza0/vinted-monitor/releases/latest)
 
-- **`vinted-monitor-desktop.exe`**: native GPUI app. Open it and the hub starts too.
+- **`vinted-monitor-setup.exe`**: one-click installer (no admin prompt). Installs the desktop app, hub, and Chrome extension, creates shortcuts, and launches straight away.
+- **`vinted-monitor-desktop.exe`**: portable native GPUI app. Open it and the hub starts too.
 - **`vinted-monitor.exe`**: Web Hub in your browser.
 
-Keep both in one folder with your `config.json`. They share it, and the same `hub-data.json`.
+Both share the same `config.json` and `hub-data.json`. Upgrades keep your existing config and data intact.
 
 ```powershell
 copy config.example.json config.json
@@ -63,6 +64,8 @@ go run ./cmd/vinted-monitor -config config.json -proxy-mode proxy -proxy-file pr
 - Live stream across 28 markets
 - Estimated profit on every match with a resale price
 - Watch previews against the newest listings
+- Seller watches that follow one profile
+- Brand, category and size lookup by name
 - Muted sellers and keywords
 - Telegram, Discord, Slack, webhook, desktop and sound alerts
 
@@ -75,6 +78,8 @@ go run ./cmd/vinted-monitor -config config.json -proxy-mode proxy -proxy-file pr
 - Asking prices of similar items
 - Profit after buyer protection and postage
 - Three offers worth trying
+- Profitable matches saved as deals automatically
+- Offers drafted for you to approve
 
 <img src="docs/images/inspector.png" alt="A listing open beside the stream, with a profit calculator and a histogram of similar asking prices">
 
@@ -98,11 +103,32 @@ go run ./cmd/vinted-monitor -config config.json -proxy-mode proxy -proxy-file pr
 
 Download it from **Tools** in the Web Hub.
 
+## AI agents
+
+Built-in [MCP server](docs/mcp.md) with 26 tools for Claude Code, Claude Desktop and other MCP clients.
+
+```bash
+claude mcp add vinted -- /path/to/vinted-monitor -mcp -config /path/to/config.json
+```
+
+- Search, price checks and filter lookup
+- Watches, deals, stock and orders
+- Actions on Vinted are drafts until you approve them
+
+## Headless
+
+The HTTP API without the dashboard, for servers and scripts.
+
+```bash
+VINTED_MONITOR_API_TOKEN=change-me vinted-monitor -headless -config config.json
+```
+
 ## Docs
 
 - [Configuration](docs/configuration.md)
 - [Dashboard](docs/dashboard.md)
 - [HTTP API](docs/http-api.md)
+- [MCP server](docs/mcp.md)
 - [How it works](docs/how-it-works.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)

@@ -1,6 +1,6 @@
 // Live tab: feed health, the match stream and alerts.
 import {
-  $, amountOf, api, bytes, duration, empty, emptyRow, fail, fill, h, icon, iconButton, money, parseAmount, plural, prefs, safeURL,
+  $, ago, amountOf, api, bytes, duration, empty, emptyRow, fail, fill, h, icon, iconButton, money, parseAmount, plural, prefs, safeURL,
   setOptions, signedMoney, status,
 } from "./ui.js";
 import { go, on, store } from "./store.js";
@@ -312,7 +312,13 @@ const FEED_STATUS = {
   ok: ["ok", "Healthy"], pending: ["idle", "Starting"], throttled: ["warn", "Throttled"], challenge: ["warn", "Challenged"], error: ["err", "Error"],
 };
 
+const BLOCKS = {
+  cloudflare: "Cloudflare challenge", datadome: "DataDome challenge", waf_html: "Blocked page", challenge: "Verification challenge",
+  rate_limit: "Rate limit", soft_block: "Refused reply", auth: "Refused session",
+};
+
 function feedName(f) {
+  if (f.seller_id) return `${f.market.toUpperCase()} seller ${f.seller_id}`;
   const search = new URLSearchParams(f.query || "").get("search_text");
   return `${f.market.toUpperCase()} · ${search ? `“${search}”` : "newest listings"}`;
 }
@@ -356,6 +362,8 @@ function updateFeed(entry, f) {
     ["Polls", f.poll_count.toLocaleString()], ["Good polls in a row", f.ok_streak], ["Cached responses in a row", f.cache_streak || 0],
     ["Catch-up pages", f.catchup_pages_total || 0], ["Remembered items", `${f.dedup_size.toLocaleString()} of ${f.dedup_capacity.toLocaleString()}`],
     ["Muted matches", f.muted_total || 0],
+    ["Session renewals", f.token_refreshes_total || 0], ["Blocks", f.blocks_total || 0],
+    f.last_block_kind && ["Last block", `${BLOCKS[f.last_block_kind] || f.last_block_kind}, ${ago(f.last_block_at, { long: true })}`],
     f.proxies_total > 0 && ["Proxies", `${f.proxies_healthy} of ${f.proxies_total} healthy`],
     ["Endpoint", f.endpoint, true],
     ["Query", decodeURIComponent((f.query || "").replaceAll("+", " ")) || "none", true], f.last_error && ["Last error", f.last_error, true],

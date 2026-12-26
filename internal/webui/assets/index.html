@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="vinted-monitor-hub" content="1">
+  <meta name="color-scheme" content="dark light">
+  <title>vinted-monitor</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <img src="/assets/favicon.svg" alt="" width="26" height="26">
+      <span>vinted-monitor</span>
+    </div>
+
+    <nav id="hub-nav" aria-label="Main">
+      <button type="button" class="nav-btn" data-tab="monitor"><svg class="icon"><use href="/assets/icons.svg#live"/></svg><span>Live</span><b class="badge" id="nav-badge-matches" hidden></b></button>
+      <button type="button" class="nav-btn" data-tab="watches"><svg class="icon"><use href="/assets/icons.svg#watches"/></svg><span>Watches</span></button>
+      <button type="button" class="nav-btn" data-tab="search"><svg class="icon"><use href="/assets/icons.svg#search"/></svg><span>Search</span></button>
+      <hr>
+      <button type="button" class="nav-btn" data-tab="watchlist"><svg class="icon"><use href="/assets/icons.svg#bookmark"/></svg><span>Deals</span><b class="badge" id="nav-badge-deals" title="Open deals" hidden></b></button>
+      <button type="button" class="nav-btn" data-tab="inventory"><svg class="icon"><use href="/assets/icons.svg#inventory"/></svg><span>Inventory</span><b class="badge warn" id="nav-badge-inventory" title="Items missing a cost" hidden></b></button>
+      <button type="button" class="nav-btn" data-tab="orders"><svg class="icon"><use href="/assets/icons.svg#orders"/></svg><span>Orders</span><b class="badge warn" id="nav-badge-orders" title="Orders to ship" hidden></b></button>
+      <button type="button" class="nav-btn" data-tab="comms"><svg class="icon"><use href="/assets/icons.svg#inbox"/></svg><span>Inbox</span></button>
+      <button type="button" class="nav-btn" data-tab="analytics"><svg class="icon"><use href="/assets/icons.svg#analytics"/></svg><span>Analytics</span></button>
+      <hr>
+      <button type="button" class="nav-btn" data-tab="extension"><svg class="icon"><use href="/assets/icons.svg#tools"/></svg><span>Tools</span><b class="badge" id="nav-badge-queue" title="Queued actions" hidden></b></button>
+    </nav>
+
+    <button type="button" class="ext-chip" id="sidebar-ext-chip">
+      <span class="dot" id="sidebar-ext-dot"></span>
+      <span class="ext-chip-text"><strong id="sidebar-ext-title">Extension</strong><small id="sidebar-ext-sub">Not detected</small></span>
+    </button>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <div class="page">
+    <header class="topbar">
+      <button type="button" class="icon-btn only-narrow" id="btn-menu" aria-label="Open menu" aria-controls="sidebar"><svg class="icon"><use href="/assets/icons.svg#menu"/></svg></button>
+      <h1 id="active-tab-title">Live</h1>
+      <span id="sse-status" class="status status-idle" role="status">Connecting</span>
+      <div class="spacer"></div>
+      <button type="button" class="palette-btn" id="btn-palette"><svg class="icon"><use href="/assets/icons.svg#search"/></svg><span>Search or jump to</span><kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="btn-refresh" title="Refresh" aria-label="Refresh"><svg class="icon"><use href="/assets/icons.svg#refresh"/></svg></button>
+      <button type="button" class="icon-btn" id="btn-theme" title="Switch theme (t)" aria-label="Switch theme"><svg class="icon"><use href="/assets/icons.svg#sun"/></svg></button>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <!-- Live -->
+      <section class="tab-panel" data-panel="monitor" hidden>
+        <div class="stats">
+          <div class="stat"><span>Matches</span><strong id="stat-total-matches">0</strong><small id="stat-matches-sub">this session</small></div>
+          <div class="stat"><span>Feeds</span><strong id="kpi-feeds">0</strong><small id="kpi-feeds-sub">none running</small></div>
+          <div class="stat"><span>Latency</span><strong id="kpi-latency">—</strong><small id="kpi-gateway">edge gateway</small></div>
+          <a class="stat" href="#/analytics"><span>Profit, 30 days</span><strong id="kpi-profit">—</strong><small id="kpi-profit-sub">no sales yet</small></a>
+        </div>
+
+        <details class="panel" id="feeds-panel" open>
+          <summary><svg class="icon chevron"><use href="/assets/icons.svg#chevron"/></svg><h2>Feeds</h2><span class="muted" id="feeds-summary"></span></summary>
+          <table class="table feeds-table">
+            <thead>
+              <tr><th class="col-feed">Feed</th><th>Status</th><th class="col-latency">Latency</th><th class="num">Every</th><th class="num">Last poll</th><th class="num">Matches</th><th class="col-toggle"><span class="sr-only">Details</span></th></tr>
+            </thead>
+            <tbody id="feeds-body"></tbody>
+          </table>
+        </details>
+
+        <section class="stream" aria-labelledby="stream-title">
+          <div class="toolbar">
+            <h2 id="stream-title">Stream</h2>
+            <span class="muted" id="stream-count"></span>
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="btn-stream-pause" title="Pause or resume (p)"><svg class="icon"><use href="/assets/icons.svg#pause"/></svg><span>Pause</span></button>
+            <details class="menu" id="alerts-menu">
+              <summary class="btn" id="btn-alerts"><svg class="icon"><use href="/assets/icons.svg#bell"/></svg><span>Alerts</span></summary>
+              <div class="menu-body form">
+                <label class="switch-row"><span>Sound</span><input type="checkbox" class="switch" id="alert-sound"></label>
+                <label class="switch-row"><span>Desktop notifications</span><input type="checkbox" class="switch" id="alert-desktop"></label>
+                <label class="field"><span>Only when est. profit is at least</span><input type="text" inputmode="decimal" id="alert-min-profit" placeholder="Any match"></label>
+                <button type="button" class="btn" id="btn-alert-test">Play test alert</button>
+              </div>
+            </details>
+            <button type="button" class="icon-btn" id="btn-density" aria-label="Switch layout"><svg class="icon"><use href="/assets/icons.svg#list"/></svg></button>
+          </div>
+          <div class="filters">
+            <input id="filter-match-text" type="search" placeholder="Filter by title, brand, size or seller" aria-label="Filter matches">
+            <select id="filter-watch" aria-label="Watch"><option value="">All watches</option></select>
+            <select id="filter-market" aria-label="Market"><option value="">All markets</option></select>
+            <input id="filter-max-price" type="text" inputmode="decimal" placeholder="Max price" aria-label="Maximum price including buyer protection">
+            <select id="filter-sort" aria-label="Sort"><option value="new">Newest</option><option value="profit">Highest est. profit</option><option value="price">Lowest price</option></select>
+            <button type="button" class="link-btn" id="btn-filter-reset" hidden>Reset</button>
+          </div>
+          <div class="pill-slot"><button type="button" class="new-pill" id="btn-stream-new" hidden></button></div>
+          <div id="matches-list" class="listings"></div>
+          <div id="stream-empty" hidden></div>
+        </section>
+      </section>
+
+      <!-- Watches -->
+      <section class="tab-panel" data-panel="watches" hidden>
+        <p class="notice" id="config-notice" hidden></p>
+
+        <section class="panel">
+          <header class="panel-head"><h2>Watches</h2><div class="spacer"></div><button id="btn-new-watch" class="btn btn-primary" type="button"><svg class="icon"><use href="/assets/icons.svg#plus"/></svg>New watch</button></header>
+          <form id="import-url-form" class="inline-form">
+            <input id="import-url-input" type="url" required aria-label="Vinted search URL" placeholder="Paste a Vinted search URL to turn it into a watch">
+            <button class="btn" type="submit">Import</button>
+          </form>
+          <div id="watches-list" class="rows"></div>
+        </section>
+
+        <div class="columns">
+          <section class="panel">
+            <header class="panel-head"><h2>Alert channels</h2><div class="spacer"></div><button id="btn-new-notifier" class="btn" type="button"><svg class="icon"><use href="/assets/icons.svg#plus"/></svg>Add</button></header>
+            <div id="notifiers-list" class="rows"></div>
+          </section>
+
+          <section class="panel">
+            <header class="panel-head"><h2>Muted</h2><span class="muted">Hidden from every watch and alert</span></header>
+            <form id="mute-form" class="inline-form">
+              <select id="mute-kind" aria-label="What to mute"><option value="sellers">Seller</option><option value="keywords">Keyword</option></select>
+              <input id="mute-value" type="text" required aria-label="Seller or keyword to mute" placeholder="Username or word">
+              <button class="btn" type="submit">Mute</button>
+            </form>
+            <div id="mute-list" class="chips"></div>
+          </section>
+        </div>
+
+        <details class="panel" id="pacing-panel">
+          <summary><svg class="icon chevron"><use href="/assets/icons.svg#chevron"/></svg><h2>Polling</h2><span class="muted" id="pacing-summary"></span></summary>
+          <form id="pacing-form" class="form panel-body">
+            <div class="fields">
+              <label class="field"><span>Fastest interval</span><input type="text" id="pace-interval" required placeholder="2s"></label>
+              <label class="field"><span>Slowest interval</span><input type="text" id="pace-max-interval" required placeholder="60s"><small>Backs off to this when throttled</small></label>
+              <label class="field"><span>Cooldown after a challenge</span><input type="text" id="pace-cooldown" required placeholder="5m"></label>
+              <label class="field"><span>Jitter</span><input type="number" id="pace-jitter" step="0.01" min="0" max="0.5" required><small>0 to 0.5</small></label>
+              <label class="field"><span>Speed up after</span><input type="number" id="pace-step-down" min="1" required><small>Good polls in a row</small></label>
+              <label class="field"><span>Fewest items per page</span><input type="number" id="pace-min-per-page" min="1" max="96" required></label>
+              <label class="field"><span>Catch-up pages</span><input type="number" id="pace-catchup" min="0" max="5" required><small>Extra pages read when listings outpace polling</small></label>
+            </div>
+            <label class="switch-row"><span>Shrink pages when a feed is quiet</span><input type="checkbox" class="switch" id="pace-adaptive"></label>
+            <label class="switch-row"><span>Bypass Vinted's two-minute query cache</span><input type="checkbox" class="switch" id="pace-cache-bust"></label>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">Apply</button></div>
+          </form>
+        </details>
+      </section>
+
+      <!-- Search -->
+      <section class="tab-panel" data-panel="search" hidden>
+        <form id="live-search-form" class="panel search-form">
+          <div class="search-main">
+            <input type="search" id="search-q" placeholder="Search live Vinted listings" aria-label="Search live Vinted listings">
+            <select id="search-market" aria-label="Market"></select>
+            <button type="submit" class="btn btn-primary">Search</button>
+          </div>
+          <div class="filters">
+            <input type="text" inputmode="decimal" id="search-price-from" placeholder="Min price" aria-label="Minimum price">
+            <input type="text" inputmode="decimal" id="search-price-to" placeholder="Max price" aria-label="Maximum price">
+            <select id="search-category" aria-label="Category"><option value="">Any category</option></select>
+            <select id="search-condition" aria-label="Condition"><option value="">Any condition</option></select>
+            <select id="search-color" aria-label="Colour"><option value="">Any colour</option></select>
+            <select id="search-order" aria-label="Order">
+              <option value="newest_first">Newest first</option>
+              <option value="price_low_to_high">Lowest price</option>
+              <option value="price_high_to_low">Highest price</option>
+              <option value="relevance">Most relevant</option>
+            </select>
+            <select id="search-per-page" aria-label="Results per page"><option value="24">24 results</option><option value="48" selected>48 results</option><option value="96">96 results</option></select>
+            <button type="button" id="btn-search-to-watch" class="link-btn">Watch this search</button>
+          </div>
+        </form>
+        <div id="search-comps-bar" class="panel" hidden></div>
+        <div id="search-results" class="listings"></div>
+        <div id="search-empty"></div>
+        <div class="center"><button type="button" class="btn" id="btn-search-more" hidden>Load more</button></div>
+      </section>
+
+      <!-- Deals -->
+      <section class="tab-panel" data-panel="watchlist" hidden>
+        <section class="panel">
+          <header class="panel-head">
+            <div class="segments" id="filter-deal-status" role="group" aria-label="Deal status"></div>
+            <div class="spacer"></div>
+            <a class="btn" href="/api/hub/export/deals.csv" download><svg class="icon"><use href="/assets/icons.svg#download"/></svg>CSV</a>
+          </header>
+          <table class="table stack">
+            <thead><tr><th class="col-item">Item</th><th class="num">Listed</th><th class="num">You pay</th><th class="num">Sells for</th><th class="num">Est. profit</th><th>Status</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="deals-body"></tbody>
+          </table>
+        </section>
+      </section>
+
+      <!-- Inventory -->
+      <section class="tab-panel" data-panel="inventory" hidden>
+        <section class="panel">
+          <header class="panel-head">
+            <div class="segments" id="inv-status-filter" role="group" aria-label="Item status"></div>
+            <div class="spacer"></div>
+            <input type="search" id="inv-search" placeholder="Title, brand or SKU" aria-label="Search inventory">
+            <button type="button" id="btn-sync-wardrobe" class="btn"><svg class="icon"><use href="/assets/icons.svg#sync"/></svg>Sync wardrobe</button>
+            <a class="btn" href="/api/hub/export/inventory.csv" download><svg class="icon"><use href="/assets/icons.svg#download"/></svg>CSV</a>
+            <button type="button" id="btn-new-inventory" class="btn btn-primary"><svg class="icon"><use href="/assets/icons.svg#plus"/></svg>Add item</button>
+          </header>
+          <table class="table stack">
+            <thead><tr><th class="col-item">Item</th><th>Status</th><th class="num">Price</th><th class="num">Cost</th><th class="num">Margin</th><th class="num">Views</th><th class="num">Listed</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="inventory-body"></tbody>
+          </table>
+        </section>
+      </section>
+
+      <!-- Orders -->
+      <section class="tab-panel" data-panel="orders" hidden>
+        <section class="panel" id="pending-labels-panel" hidden>
+          <header class="panel-head"><h2>Ready to ship</h2><div class="spacer"></div><button type="button" class="icon-btn" id="btn-close-labels" aria-label="Close"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button></header>
+          <div id="pending-labels-list" class="rows"></div>
+        </section>
+        <section class="panel">
+          <header class="panel-head">
+            <div class="segments" id="filter-order-status" role="group" aria-label="Order status"></div>
+            <div class="spacer"></div>
+            <button type="button" id="btn-fetch-pending-labels" class="btn">Shipping labels</button>
+            <button type="button" id="btn-sync-orders" class="btn"><svg class="icon"><use href="/assets/icons.svg#sync"/></svg>Sync sales</button>
+            <a class="btn" href="/api/hub/export/orders.csv" download><svg class="icon"><use href="/assets/icons.svg#download"/></svg>CSV</a>
+            <button type="button" id="btn-new-order" class="btn btn-primary"><svg class="icon"><use href="/assets/icons.svg#plus"/></svg>Record sale</button>
+          </header>
+          <table class="table stack">
+            <thead><tr><th class="col-item">Item</th><th class="num">Date</th><th class="num">Sale</th><th class="num">Postage</th><th class="num">Cost</th><th class="num">Profit</th><th>Status</th><th>Tracking</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="orders-body"></tbody>
+          </table>
+        </section>
+      </section>
+
+      <!-- Inbox, offers, reviews -->
+      <section class="tab-panel" data-panel="comms" hidden>
+        <div class="segments page-segments" id="comms-views" role="group" aria-label="Inbox section">
+          <button type="button" data-view="inbox" aria-pressed="true">Messages</button>
+          <button type="button" data-view="offers" aria-pressed="false">Offers</button>
+          <button type="button" data-view="reviews" aria-pressed="false">Reviews</button>
+        </div>
+
+        <div data-comms="inbox" class="mailbox">
+          <section class="panel">
+            <header class="panel-head"><h2>Messages</h2><div class="spacer"></div><button type="button" id="btn-load-inbox" class="btn">Load</button></header>
+            <div id="inbox-list" class="rows"></div>
+          </section>
+          <section class="panel" id="thread-panel" hidden>
+            <header class="panel-head"><h2 id="thread-title">Conversation</h2><div class="spacer"></div><button type="button" id="btn-close-thread" class="icon-btn" aria-label="Close conversation"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button></header>
+            <div id="thread-offer-bar" class="offer-bar" hidden></div>
+            <div id="thread-messages" class="thread-messages"></div>
+            <form id="thread-reply-form" class="inline-form">
+              <input type="text" id="thread-reply-input" placeholder="Write a reply" aria-label="Reply" required autocomplete="off">
+              <button type="submit" class="btn btn-primary">Send</button>
+            </form>
+          </section>
+        </div>
+
+        <div data-comms="offers" class="columns" hidden>
+          <section class="panel">
+            <header class="panel-head"><h2>Should I accept?</h2></header>
+            <form id="offer-eval-form" class="form panel-body">
+              <div class="fields">
+                <label class="field"><span>Your price</span><input type="number" id="eval-asking" step="0.01" min="0.01" required></label>
+                <label class="field"><span>Their offer</span><input type="number" id="eval-offer" step="0.01" min="0.01" required></label>
+                <label class="field"><span>Lowest you'd take</span><input type="number" id="eval-min-price" step="0.01" min="0" placeholder="Use saved rule"></label>
+              </div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary">Check offer</button></div>
+              <div id="offer-eval-result" class="result" role="status" hidden></div>
+            </form>
+          </section>
+          <section class="panel">
+            <header class="panel-head"><h2>What should I offer?</h2></header>
+            <form id="offer-calc-form" class="form panel-body">
+              <div class="fields">
+                <label class="field"><span>Asking price</span><input type="number" id="calc-asking" step="0.01" min="0.01" required></label>
+                <label class="field"><span>You'd resell for</span><input type="number" id="calc-resale" step="0.01" min="0" placeholder="Optional"></label>
+                <label class="field"><span>Days listed</span><input type="number" id="calc-age" min="0" value="7"></label>
+                <label class="field"><span>Favourites</span><input type="number" id="calc-favs" min="0" value="0"></label>
+              </div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary">Suggest offers</button></div>
+              <div id="offer-calc-result" class="result" role="status" hidden></div>
+            </form>
+          </section>
+          <section class="panel span-all">
+            <header class="panel-head"><h2>Offer rules</h2></header>
+            <form id="offer-settings-form" class="form panel-body">
+              <div class="fields">
+                <label class="field"><span>Smallest discount, %</span><input type="number" id="os-disc-min" min="0" max="90" required></label>
+                <label class="field"><span>Largest discount, %</span><input type="number" id="os-disc-max" min="0" max="90" required></label>
+                <label class="field"><span>Never offer above</span><input type="number" id="os-max-price" min="0" step="0.01" placeholder="No limit"></label>
+                <label class="field"><span>Accept from, % of price</span><input type="number" id="os-accept-pct" min="1" max="100" required></label>
+                <label class="field"><span>Currency</span><input type="text" id="os-currency" maxlength="3" required></label>
+              </div>
+              <label class="switch-row"><span>Recommend accepting offers above that threshold</span><input type="checkbox" class="switch" id="os-accept-enabled"></label>
+              <div class="form-actions"><button type="submit" class="btn btn-primary">Save rules</button></div>
+            </form>
+          </section>
+        </div>
+
+        <section class="panel" data-comms="reviews" hidden>
+          <header class="panel-head"><h2>Reviews</h2><span class="muted" id="reviews-summary-bar"></span><div class="spacer"></div><button type="button" id="btn-load-reviews" class="btn">Load</button></header>
+          <div id="reviews-list" class="rows"></div>
+        </section>
+      </section>
+
+      <!-- Analytics -->
+      <section class="tab-panel" data-panel="analytics" hidden>
+        <div class="segments page-segments" id="analytics-days" role="group" aria-label="Period">
+          <button type="button" data-days="7" aria-pressed="false">7 days</button>
+          <button type="button" data-days="30" aria-pressed="true">30 days</button>
+          <button type="button" data-days="90" aria-pressed="false">90 days</button>
+          <button type="button" data-days="365" aria-pressed="false">1 year</button>
+        </div>
+        <p class="notice" id="analytics-notice" hidden></p>
+        <div class="stats" id="analytics-kpis"></div>
+        <section class="panel">
+          <header class="panel-head">
+            <h2>Revenue and profit</h2>
+            <span class="legend"><i class="swatch revenue"></i>Revenue<i class="swatch profit"></i>Profit</span>
+            <div class="spacer"></div>
+            <button type="button" class="link-btn" id="btn-chart-table" aria-pressed="false">Show table</button>
+          </header>
+          <div class="panel-body"><div id="analytics-chart"></div><div id="analytics-chart-table" class="chart-table" hidden></div></div>
+        </section>
+        <div class="columns">
+          <div class="stack">
+            <section class="panel"><header class="panel-head"><h2>Stock age</h2><span class="muted" id="aging-summary"></span></header><div class="panel-body meters" id="analytics-aging"></div></section>
+            <section class="panel"><header class="panel-head"><h2>Which watches pay off</h2></header>
+              <table class="table"><thead><tr><th>Watch</th><th class="num">Matches</th><th class="num">Saved</th><th class="num">Bought</th><th class="num">Est. profit</th></tr></thead><tbody id="analytics-watches"></tbody></table>
+            </section>
+          </div>
+          <div class="stack">
+            <section class="panel"><header class="panel-head"><h2>Sell-through by category</h2></header><div class="panel-body meters" id="analytics-categories"></div></section>
+            <section class="panel"><header class="panel-head"><h2>Most viewed listings</h2></header>
+              <table class="table"><thead><tr><th>Listing</th><th class="num">Views</th><th class="num">Favourites</th></tr></thead><tbody id="analytics-top-items"></tbody></table>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tools -->
+      <section class="tab-panel" data-panel="extension" hidden>
+        <div class="columns">
+          <div class="stack">
+            <section class="panel">
+              <header class="panel-head"><h2>Browser extension</h2><span id="ext-status-pill" class="status status-idle">Not detected</span></header>
+              <div class="panel-body">
+                <p class="lede">Sync your wardrobe, sales and messages through your own logged-in Vinted tab. Cookies never leave the browser.</p>
+                <dl class="facts">
+                  <div><dt>Account</dt><dd id="ext-account-user">Not connected</dd></div>
+                  <div><dt>Market</dt><dd id="ext-account-origin">—</dd></div>
+                  <div><dt>Version</dt><dd id="ext-installed-ver">—</dd></div>
+                </dl>
+                <ol class="steps" id="ext-steps">
+                  <li><a href="/api/extension/download" download>Download the extension</a> and unzip it.</li>
+                  <li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
+                  <li>Choose Load unpacked and pick the folder.</li>
+                  <li>Log in to Vinted in another tab, then connect.</li>
+                </ol>
+                <div class="btn-row">
+                  <button type="button" id="btn-ext-sync" class="btn btn-primary">Connect account</button>
+                  <button type="button" id="btn-ext-ping" class="btn">Check connection</button>
+                  <button type="button" id="btn-ext-disconnect" class="btn" hidden>Disconnect</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head"><h2>Your data</h2></header>
+              <div class="panel-body">
+                <p class="lede" id="ext-hub-storage"></p>
+                <div class="btn-row">
+                  <a class="btn" href="/api/hub/backup" download><svg class="icon"><use href="/assets/icons.svg#download"/></svg>Full backup</a>
+                  <a class="btn" href="/api/hub/export/deals.csv" download>Deals CSV</a>
+                  <a class="btn" href="/api/hub/export/inventory.csv" download>Inventory CSV</a>
+                  <a class="btn" href="/api/hub/export/orders.csv" download>Orders CSV</a>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div class="stack">
+            <section class="panel">
+              <header class="panel-head"><h2>Queued actions</h2><div class="spacer"></div><button type="button" id="btn-drain-queue" class="btn">Run all</button></header>
+              <div id="queue-list" class="rows"></div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head"><h2>Categories</h2></header>
+              <form id="category-form" class="inline-form">
+                <input type="text" id="cat-name" required placeholder="Men &gt; Vintage fleece" aria-label="Category name">
+                <input type="number" id="cat-id" class="input-short" required min="1" placeholder="Vinted ID" aria-label="Vinted catalogue ID">
+                <button type="submit" class="btn">Add</button>
+              </form>
+              <div id="categories-list" class="rows scroll"></div>
+            </section>
+          </div>
+
+          <section class="panel span-all">
+            <header class="panel-head"><h2>Activity</h2></header>
+            <div id="activity-list" class="rows scroll"></div>
+          </section>
+
+          <details class="panel span-all">
+            <summary><svg class="icon chevron"><use href="/assets/icons.svg#chevron"/></svg><h2>Vinted API reference</h2></summary>
+            <table class="table reference"><thead><tr><th>Area</th><th>Endpoint</th><th>Behaviour</th></tr></thead><tbody id="api-reference-body"></tbody></table>
+          </details>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Listing inspector -->
+  <dialog id="inspector" class="drawer" aria-labelledby="inspector-title">
+    <header class="drawer-head">
+      <button type="button" class="icon-btn" id="btn-inspect-prev" aria-label="Previous listing" title="Previous (k)"><svg class="icon flip"><use href="/assets/icons.svg#chevron"/></svg></button>
+      <button type="button" class="icon-btn" id="btn-inspect-next" aria-label="Next listing" title="Next (j)"><svg class="icon"><use href="/assets/icons.svg#chevron"/></svg></button>
+      <div class="spacer"></div>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button>
+    </header>
+    <div class="drawer-body">
+      <div id="inspector-item"></div>
+      <section class="form">
+        <h3>Flip</h3>
+        <div class="fields three">
+          <label class="field"><span>You pay</span><input type="text" inputmode="decimal" id="flip-buy"></label>
+          <label class="field"><span>Postage to you</span><input type="text" inputmode="decimal" id="flip-postage" placeholder="0.00"></label>
+          <label class="field"><span>You sell for</span><input type="text" inputmode="decimal" id="flip-sell"></label>
+        </div>
+        <div id="flip-result" class="flip-result" role="status"></div>
+      </section>
+      <section>
+        <h3>Similar listings</h3>
+        <form id="comps-form" class="inline-form bare">
+          <input type="search" id="comps-q" aria-label="Search for similar listings" required>
+          <button type="submit" class="btn">Check</button>
+        </form>
+        <div id="comps-result"></div>
+      </section>
+      <section>
+        <h3>Offers to try</h3>
+        <div id="offer-ladder" class="ladder"></div>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- Watch editor -->
+  <dialog id="watch-drawer" class="drawer" aria-labelledby="watch-form-title">
+    <form id="watch-form" class="form">
+      <header class="drawer-head"><h2 id="watch-form-title">New watch</h2><div class="spacer"></div><button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button></header>
+      <div class="drawer-body">
+        <input type="hidden" id="watch-edit-index" value="-1">
+        <section class="fields">
+          <label class="field"><span>Name</span><input type="text" id="watch-name" required placeholder="Carhartt jackets"></label>
+          <label class="field"><span>Market</span><select id="watch-market" required></select></label>
+        </section>
+        <section>
+          <h3>What to match</h3>
+          <div class="fields">
+            <label class="field"><span>Brands</span><input type="text" id="watch-brands" placeholder="Nike, Carhartt"></label>
+            <label class="field"><span>Any of these words</span><input type="text" id="watch-include-any" placeholder="jacket, coat"></label>
+            <label class="field"><span>All of these words</span><input type="text" id="watch-include-all" placeholder="vintage"></label>
+            <label class="field"><span>None of these words</span><input type="text" id="watch-exclude" placeholder="kids, replica"></label>
+            <label class="field"><span>Min price</span><input type="number" id="watch-min-price" step="0.01" min="0"></label>
+            <label class="field"><span>Max price</span><input type="number" id="watch-max-price" step="0.01" min="0"></label>
+          </div>
+          <label class="switch-row"><span>Skip promoted listings</span><input type="checkbox" class="switch" id="watch-exclude-promoted"></label>
+        </section>
+        <section>
+          <h3>Flip estimate</h3>
+          <label class="field"><span>You'd sell it for</span><input type="number" id="watch-resale-price" step="0.01" min="0" placeholder="Optional"><small>Adds estimated profit to every match and alert</small></label>
+        </section>
+        <section>
+          <h3>Where to look</h3>
+          <label class="field"><span>Source</span>
+            <select id="watch-mode">
+              <option value="broad">Every new listing, filtered here</option>
+              <option value="query">A Vinted search</option>
+            </select>
+            <small id="watch-mode-hint"></small>
+          </label>
+          <div id="watch-query-fields" class="fields" hidden>
+            <label class="field"><span>Search text</span><input type="text" id="watch-q-search" placeholder="arcteryx"></label>
+            <label class="field"><span>Search currency</span><input type="text" id="watch-q-currency" maxlength="3" placeholder="Market default"></label>
+            <label class="field"><span>Search price from</span><input type="number" id="watch-q-price-from" step="0.01" min="0"></label>
+            <label class="field"><span>Search price to</span><input type="number" id="watch-q-price-to" step="0.01" min="0"></label>
+            <label class="field span-all"><span>Vinted filter IDs</span><textarea id="watch-q-attrs" rows="2" placeholder="brand=53&#10;catalog=5"></textarea><small>One filter per line. Importing a URL fills this in.</small></label>
+          </div>
+        </section>
+        <section>
+          <h3>Alerts</h3>
+          <div id="watch-notifiers-boxes" class="check-grid"></div>
+          <small class="muted">Leave all unticked to use every enabled channel.</small>
+        </section>
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="fields">
+            <label class="field"><span>Items per poll</span><input type="number" id="watch-per-page" min="1" max="96" value="96" required></label>
+            <label class="field"><span>Only this currency</span><input type="text" id="watch-currency" maxlength="3" placeholder="Any"></label>
+          </div>
+        </details>
+        <label class="switch-row"><span>Enabled</span><input type="checkbox" class="switch" id="watch-enabled" checked></label>
+        <div id="watch-preview" class="preview" role="status" hidden></div>
+      </div>
+      <footer class="drawer-foot"><button type="button" class="btn" id="btn-watch-preview">Preview matches</button><div class="spacer"></div><button type="submit" class="btn btn-primary">Save watch</button></footer>
+    </form>
+  </dialog>
+
+  <!-- Alert channel editor -->
+  <dialog id="notifier-drawer" class="drawer" aria-labelledby="notifier-form-title">
+    <form id="notifier-form" class="form">
+      <header class="drawer-head"><h2 id="notifier-form-title">New channel</h2><div class="spacer"></div><button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button></header>
+      <div class="drawer-body">
+        <input type="hidden" id="notifier-edit-index" value="-1">
+        <div class="fields">
+          <label class="field"><span>Name</span><input type="text" id="notifier-name" required placeholder="phone"></label>
+          <label class="field"><span>Type</span><select id="notifier-type"><option value="discord">Discord</option><option value="telegram">Telegram</option><option value="slack">Slack</option><option value="webhook">Webhook</option><option value="stdout">Terminal</option></select></label>
+          <label class="field" data-notifier-field="stdout"><span>Format</span><select id="notifier-format"><option value="text">Text</option><option value="json">JSON</option></select></label>
+          <label class="field span-all" data-notifier-field="url"><span>Webhook URL</span><input type="password" id="notifier-url" autocomplete="off"></label>
+          <label class="field" data-notifier-field="telegram"><span>Bot token</span><input type="password" id="notifier-bot-token" autocomplete="off"></label>
+          <label class="field" data-notifier-field="telegram"><span>Chat ID</span><input type="text" id="notifier-chat-id" placeholder="-1001234567890"></label>
+          <label class="field" data-notifier-field="telegram"><span>Topic ID</span><input type="text" id="notifier-thread-id" placeholder="Optional"></label>
+        </div>
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="fields">
+            <label class="field" data-notifier-field="url"><span>Read URL from env var</span><input type="text" id="notifier-url-env" placeholder="DISCORD_WEBHOOK_URL"></label>
+            <label class="field" data-notifier-field="telegram"><span>Read token from env var</span><input type="text" id="notifier-bot-token-env" placeholder="TELEGRAM_BOT_TOKEN"></label>
+            <label class="field" data-notifier-field="telegram"><span>Telegram API URL</span><input type="url" id="notifier-api-base" placeholder="https://api.telegram.org"></label>
+            <label class="field"><span>Timeout</span><input type="text" id="notifier-timeout" value="8s"></label>
+          </div>
+          <label class="switch-row" data-notifier-field="url"><span>Forget the saved URL</span><input type="checkbox" class="switch" id="notifier-clear-url"></label>
+          <label class="switch-row" data-notifier-field="telegram"><span>Forget the saved token</span><input type="checkbox" class="switch" id="notifier-clear-token"></label>
+        </details>
+        <label class="switch-row"><span>Enabled</span><input type="checkbox" class="switch" id="notifier-enabled" checked></label>
+      </div>
+      <footer class="drawer-foot"><button type="button" class="btn" id="btn-notifier-test-draft">Send test</button><div class="spacer"></div><button type="submit" class="btn btn-primary">Save channel</button></footer>
+    </form>
+  </dialog>
+
+  <!-- Inventory editor -->
+  <dialog id="inventory-drawer" class="drawer" aria-labelledby="inventory-form-title">
+    <form id="inventory-form" class="form">
+      <header class="drawer-head"><h2 id="inventory-form-title">Add item</h2><div class="spacer"></div><button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button></header>
+      <div class="drawer-body">
+        <input type="hidden" id="inv-id" value="">
+        <label class="field"><span>Title</span><input type="text" id="inv-title" required></label>
+        <div class="fields">
+          <label class="field"><span>List price</span><input type="number" id="inv-price" step="0.01" min="0" required></label>
+          <label class="field"><span>Cost</span><input type="number" id="inv-buy-price" step="0.01" min="0" placeholder="What you paid"></label>
+          <label class="field"><span>Brand</span><input type="text" id="inv-brand"></label>
+          <label class="field"><span>Category</span><input type="text" id="inv-category" list="category-options"></label>
+          <label class="field"><span>Size</span><input type="text" id="inv-size"></label>
+          <label class="field"><span>Condition</span><select id="inv-condition"><option value="new_with_tags">New with tags</option><option value="new_without_tags">New without tags</option><option value="very_good" selected>Very good</option><option value="good">Good</option><option value="satisfactory">Satisfactory</option></select></label>
+          <label class="field"><span>SKU or location</span><input type="text" id="inv-sku" placeholder="Bin A1"></label>
+          <label class="field"><span>Status</span><select id="inv-status"><option value="draft">Draft</option><option value="active">Active</option><option value="sold">Sold</option><option value="archived">Archived</option></select></label>
+        </div>
+        <label class="field"><span>Notes</span><textarea id="inv-notes" rows="2"></textarea></label>
+        <datalist id="category-options"></datalist>
+      </div>
+      <footer class="drawer-foot"><div class="spacer"></div><button type="submit" class="btn btn-primary">Save item</button></footer>
+    </form>
+  </dialog>
+
+  <!-- Sale editor -->
+  <dialog id="order-drawer" class="drawer" aria-labelledby="order-form-title">
+    <form id="order-form" class="form">
+      <header class="drawer-head"><h2 id="order-form-title">Record sale</h2><div class="spacer"></div><button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button></header>
+      <div class="drawer-body">
+        <input type="hidden" id="ord-inventory-id" value="">
+        <label class="field"><span>Item</span><input type="text" id="ord-title" required></label>
+        <div class="fields">
+          <label class="field"><span>Sale price</span><input type="number" id="ord-sale-price" step="0.01" min="0" required></label>
+          <label class="field"><span>Cost</span><input type="number" id="ord-buy-price" step="0.01" min="0" placeholder="What you paid"></label>
+          <label class="field"><span>Postage you paid</span><input type="number" id="ord-shipping" step="0.01" min="0" value="0"></label>
+          <label class="field"><span>Status</span><select id="ord-status"><option value="pending_shipment">To ship</option><option value="shipped">Shipped</option><option value="delivered">Delivered</option><option value="completed">Completed</option></select></label>
+          <label class="field"><span>Buyer</span><input type="text" id="ord-buyer" placeholder="Username"></label>
+          <label class="field"><span>Tracking number</span><input type="text" id="ord-tracking"></label>
+        </div>
+      </div>
+      <footer class="drawer-foot"><div class="spacer"></div><button type="submit" class="btn btn-primary">Save sale</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="palette" class="palette" aria-label="Search or jump to">
+    <input type="text" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-label="Search or jump to" placeholder="Search Vinted, open a page or run a command" autocomplete="off" spellcheck="false">
+    <ul id="palette-list" role="listbox" aria-label="Results"></ul>
+  </dialog>
+
+  <dialog id="shortcuts" class="modal" aria-labelledby="shortcuts-title">
+    <header class="drawer-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><div class="spacer"></div><button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="/assets/icons.svg#x"/></svg></button></header>
+    <dl class="keys" id="shortcuts-list"></dl>
+  </dialog>
+
+  <div id="tooltip" class="tooltip" popover="manual"></div>
+  <div id="toasts" class="toasts" popover="manual" role="status" aria-live="polite"></div>
+</body>
+</html>

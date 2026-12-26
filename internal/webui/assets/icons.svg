@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="live" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="watches" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6.500 4h11v16L12 16l-5.500 4Z"/></symbol>
+    <symbol id="inventory" viewBox="0 0 24 24"><path d="M12 9V7.800a2.300 2.300 0 1 0-2.300-2.300M12 9 2.800 15.800c-.8.6-.4 1.700.6 1.700h17.200c1 0 1.400-1.100.6-1.700Z"/></symbol>
+    <symbol id="orders" viewBox="0 0 24 24"><path d="M2.500 6.500h11v10h-11zM13.500 10h4l4 3.500v3h-8"/><circle cx="7" cy="17.500" r="1.800"/><circle cx="17" cy="17.500" r="1.800"/></symbol>
+    <symbol id="inbox" viewBox="0 0 24 24"><path d="M4 5h16v11h-8.500L7 20v-4H4Z"/></symbol>
+    <symbol id="analytics" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/></symbol>
+    <symbol id="tools" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6.500 8h11v3.500a5.500 5.500 0 0 1-11 0ZM12 17v4"/></symbol>
+    <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><path d="M12 4 2.800 19.500h18.400ZM12 10v4.500M12 17v.1"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10.500 10.500v5.500M13.500 10.500v5.500"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24"><path d="M4.500 19.500 5.500 15 16 4.500l3.500 3.500L9 18.500Z"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><path d="M8.500 8.500h11v11h-11zM15.500 8.500v-4h-11v11h4"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M13.500 4.500h6v6M19.500 4.500l-9 9M10 6H4.500v13.500H18V14"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="m6.500 6.500 11 11"/></symbol>
+    <symbol id="scale" viewBox="0 0 24 24"><path d="M12 4v16M7 20h10M5 7h14M5 7l-2.500 6.500a2.700 2.700 0 0 0 5 0ZM19 7l-2.500 6.500a2.700 2.700 0 0 0 5 0Z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8.500 5.500v13M15.500 5.500v13"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500Z"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15ZM10 20.500h4"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><path d="M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M4.500 6h3M4.500 12h3M4.500 18h3M11 6h8.500M11 12h8.500M11 18h8.500"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.800"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10Z"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4.500V9H15"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M4.500 19.500h15"/></symbol>
+    <symbol id="sync" viewBox="0 0 24 24"><path d="M4.500 9.500h13.500L14.500 6M19.500 14.500H6L9.500 18"/></symbol>
+    <symbol id="image" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2.500-2.500L20 17"/><circle cx="15" cy="9" r="1.300"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M12 19.500 5 12.300a4.200 4.200 0 0 1 6-6l1 1 1-1a4.200 4.200 0 0 1 6 6Z"/></symbol>
+    <symbol id="sell" viewBox="0 0 24 24"><path d="M4.500 4.500h7l8 8-7 7-8-8ZM8.500 8.500v.1"/></symbol>
+  </defs>
+</svg>

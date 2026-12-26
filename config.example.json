@@ -1,0 +1,67 @@
+{
+  "user_agent": "vinted-monitor/1.0",
+  "api_host_mode": "edge",
+  "emit_initial": false,
+  "dedup_capacity": 10000,
+  "request_timeout": "8s",
+  "refresh_margin": "5m",
+  "challenge_cooldown": "5m",
+  "pacing": {
+    "interval": "2s",
+    "max_interval": "60s",
+    "jitter_ratio": 0.15,
+    "step_down_after": 5,
+    "adaptive_per_page": false,
+    "min_per_page": 24,
+    "max_catchup_pages": 2,
+    "cache_bust": true
+  },
+  "web_ui": {
+    "enabled": true,
+    "listen": "127.0.0.1:8080",
+    "history_size": 200,
+    "data_path": "hub-data.json"
+  },
+  "mute": {
+    "sellers": [],
+    "keywords": []
+  },
+  "notifiers": [
+    {
+      "name": "console",
+      "type": "stdout",
+      "format": "text"
+    }
+  ],
+  "watches": [
+    {
+      "name": "uk-all-new",
+      "market": "uk",
+      "mode": "broad",
+      "per_page": 96,
+      "exclude_promoted": true
+    },
+    {
+      "name": "uk-nike-under-40",
+      "market": "uk",
+      "mode": "broad",
+      "per_page": 96,
+      "brands": ["Nike"],
+      "max_price": 40,
+      "exclude": ["kids", "baby"],
+      "resale_price": 55,
+      "exclude_promoted": true
+    },
+    {
+      "name": "uk-vintage-arcteryx-query",
+      "market": "uk",
+      "mode": "query",
+      "per_page": 24,
+      "query": {
+        "search_text": "arcteryx",
+        "price_to": 250,
+        "currency": "GBP"
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+# Build artifacts
+/bin/
+/dist/
+/vinted-monitor
+/vinted-monitor.exe
+*.test
+*.out
+
+# Local configuration & hub data (keep config.example.json tracked)
+/config.json
+/hub-data.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

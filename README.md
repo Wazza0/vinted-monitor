@@ -138,10 +138,6 @@ VINTED_MONITOR_API_TOKEN=change-me vinted-monitor -headless -config config.json
 
 Sponsored by [Birdie Proxies](https://birdieproxies.com): UK residential and static ISP proxies for fast multi-proxy polling.
 
-## Dedication
-
-Dedicated to Claude, who built the engine, desktop app, dashboard, MCP server, and tests.
-
 ## Licence
 
 [MIT](LICENSE)

@@ -78,7 +78,7 @@ jobs:
         run: |
           ver="${GITHUB_REF_NAME#v}"
           iscc_bin="$(command -v iscc || echo '/c/Program Files (x86)/Inno Setup 6/ISCC.exe')"
-          "$iscc_bin" "/DMyAppVersion=$ver" installer/vinted-monitor.iss
+          MSYS_NO_PATHCONV=1 "$iscc_bin" "/DMyAppVersion=$ver" installer/vinted-monitor.iss
           ls -lh dist/vinted-monitor-setup.exe
       - uses: actions/upload-artifact@v7
         with:

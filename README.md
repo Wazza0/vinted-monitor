@@ -6,7 +6,7 @@
   <a href="https://github.com/Wazza0/vinted-monitor/actions/workflows/ci.yml"><img src="https://github.com/Wazza0/vinted-monitor/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <img src="https://img.shields.io/badge/go-1.24%2B-00ADD8" alt="Go 1.24 or newer">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <a href="https://birdieproxies.com"><img src="https://img.shields.io/badge/sponsor-Birdie%20Proxies-10B981" alt="Sponsored by Birdie Proxies"></a>
+  <a href="https://birdieproxies.com"><img src="https://img.shields.io/badge/sponsor-Birdie%20Proxies-83C063" alt="Sponsored by Birdie Proxies"></a>
 </p>
 
 <picture>

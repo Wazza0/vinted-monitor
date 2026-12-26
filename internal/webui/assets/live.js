@@ -355,7 +355,9 @@ function updateFeed(entry, f) {
     ["Items per page", `${f.active_per_page} of ${f.configured_per_page}`], ["Interval range", `${duration(f.floor_interval_ms)} to ${duration(f.ceiling_interval_ms)}`],
     ["Polls", f.poll_count.toLocaleString()], ["Good polls in a row", f.ok_streak], ["Cached responses in a row", f.cache_streak || 0],
     ["Catch-up pages", f.catchup_pages_total || 0], ["Remembered items", `${f.dedup_size.toLocaleString()} of ${f.dedup_capacity.toLocaleString()}`],
-    ["Muted matches", f.muted_total || 0], ["Endpoint", f.endpoint, true],
+    ["Muted matches", f.muted_total || 0],
+    f.proxies_total > 0 && ["Proxies", `${f.proxies_healthy} of ${f.proxies_total} healthy`],
+    ["Endpoint", f.endpoint, true],
     ["Query", decodeURIComponent((f.query || "").replaceAll("+", " ")) || "none", true], f.last_error && ["Last error", f.last_error, true],
   ].filter(Boolean);
   fill(entry.facts, ...facts.map(([k, v, full]) => h("div", { class: full && "full" }, h("dt", null, k), h("dd", null, String(v)))));
@@ -402,7 +404,10 @@ function drawState(st) {
   $("kpi-feeds-sub").textContent = !feeds.length ? "none running" : trouble ? `${trouble} need${trouble === 1 ? "s" : ""} attention` : starting ? "starting up" : "all healthy";
   $("kpi-feeds-sub").className = trouble ? "warn-text" : "";
   $("kpi-latency").textContent = avg == null ? "—" : `${avg} ms`;
-  $("kpi-gateway").textContent = st.api_host_mode === "edge" ? "edge gateway" : "regional gateway";
+  const proxyTotal = feeds.reduce((max, f) => Math.max(max, f.proxies_total || 0), 0);
+  const proxyHealthy = feeds.reduce((max, f) => Math.max(max, f.proxies_healthy || 0), 0);
+  const gw = st.api_host_mode === "edge" ? "edge gateway" : "regional gateway";
+  $("kpi-gateway").textContent = proxyTotal > 0 ? `${gw}, ${proxyHealthy}/${proxyTotal} proxies` : gw;
   $("feeds-summary").textContent = feeds.length ? `${plural(feeds.reduce((n, f) => n + f.poll_count, 0), "poll")} so far` : "";
   drawFeeds(feeds);
 }

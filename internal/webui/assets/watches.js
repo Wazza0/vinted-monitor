@@ -346,6 +346,80 @@ async function savePacing() {
   toast("Polling settings applied");
 }
 
+// --- Proxies ---
+
+function drawProxies(cfg) {
+  const px = cfg.proxies || { mode: "direct", count: 0, scale_interval: true, min_interval: "200ms" };
+  $("proxy-mode").value = px.mode === "proxy" ? "proxy" : "direct";
+  $("proxy-min-interval").value = px.min_interval || "200ms";
+  $("proxy-file").value = px.file || "";
+  $("proxy-scale").checked = px.scale_interval !== false;
+  $("proxy-urls").value = "";
+  $("proxy-market-urls").value = "";
+  $("proxy-urls").placeholder = px.urls_masked?.length
+    ? `${px.urls_masked.length} saved. Leave blank to keep, or paste to replace`
+    : "http://user:pass@host:port\nsocks5://user:pass@host:port\nhost:port:user:pass";
+  $("proxy-market-urls").placeholder = px.market_urls_masked && Object.keys(px.market_urls_masked).length
+    ? "Saved overrides active. Leave blank to keep, or paste to replace"
+    : "fr=http://user:pass@fr-host:port\nus=socks5://user:pass@us-host:port";
+
+  const chips = [
+    ...(px.urls_masked || []).map((u) => h("span", { class: "chip-item" }, u)),
+    ...Object.entries(px.market_urls_masked || {}).flatMap(([mk, list]) => list.map((u) => h("span", { class: "chip-item" }, `${mk.toUpperCase()}: ${u}`))),
+  ];
+  fill($("proxies-saved"), ...chips);
+
+  const label = px.mode === "proxy" && (px.count > 0 || px.file)
+    ? `Proxy pool (${px.count || "file"}${px.scale_interval !== false ? ", scaled" : ""})`
+    : px.count > 0 ? `Direct (${px.count} saved)` : "Direct";
+  $("proxies-summary").textContent = label;
+}
+
+function parseMarketProxyLines(raw) {
+  const out = {};
+  for (const line of raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    const idx = line.indexOf("=");
+    if (idx <= 0) throw new Error(`"${line}" should look like fr=http://host:port`);
+    const mk = line.slice(0, idx).trim().toLowerCase();
+    const val = line.slice(idx + 1).trim();
+    if (!mk || !val) throw new Error(`"${line}" should look like fr=http://host:port`);
+    (out[mk] ||= []).push(val);
+  }
+  return out;
+}
+
+async function saveProxies({ clear = false } = {}) {
+  const rawURLs = $("proxy-urls").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const rawMarkets = $("proxy-market-urls").value.trim();
+  const body = {
+    mode: clear ? "direct" : $("proxy-mode").value,
+    file: clear ? "" : $("proxy-file").value.trim(),
+    scale_interval: $("proxy-scale").checked,
+    min_interval: $("proxy-min-interval").value.trim() || "200ms",
+    keep_urls: !clear && rawURLs.length === 0,
+    keep_market_urls: !clear && rawMarkets === "",
+  };
+  if (!clear && rawURLs.length) body.urls = rawURLs;
+  if (!clear && rawMarkets) body.market_urls = parseMarketProxyLines(rawMarkets);
+  setConfig(await api("/api/proxies", { method: "PUT", body }));
+  refreshState().catch(() => {});
+  toast(clear ? "Switched to direct mode" : "Proxy settings applied");
+}
+
+async function testProxy() {
+  const firstLine = $("proxy-urls").value.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "";
+  const market = store.config?.watches?.[0]?.market || "uk";
+  const box = $("proxy-test-result");
+  box.hidden = false;
+  box.textContent = "Testing...";
+  try {
+    const res = await api("/api/proxies/test", { method: "POST", body: { proxy_url: firstLine, market } });
+    box.textContent = `OK ${res.status} via ${res.proxy} in ${res.latency_ms} ms (${res.market.toUpperCase()}${res.currency ? ` ${res.currency}` : ""})`;
+  } catch (err) {
+    box.textContent = err.message;
+  }
+}
+
 const onSubmit = (id, run) => $(id).addEventListener("submit", (e) => {
   e.preventDefault();
   busy(e.submitter, run);
@@ -359,6 +433,7 @@ export function initWatches() {
     drawNotifiers(cfg.notifiers);
     drawMute(cfg.mute || {});
     drawPacing(cfg);
+    drawProxies(cfg);
   });
   on("state", (st) => {
     if (!$("watch-market").options.length) setOptions($("watch-market"), marketPairs());
@@ -407,4 +482,7 @@ export function initWatches() {
     $("mute-value").value = "";
   });
   onSubmit("pacing-form", savePacing);
+  onSubmit("proxies-form", () => saveProxies());
+  $("btn-proxy-test").addEventListener("click", (e) => busy(e.currentTarget, testProxy));
+  $("btn-proxy-clear").addEventListener("click", (e) => busy(e.currentTarget, () => saveProxies({ clear: true })));
 }

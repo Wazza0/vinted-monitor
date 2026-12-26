@@ -1,0 +1,4 @@
+# Lets the desktop app run without the Visual C++ runtime installed.
+# It sits here because Cargo reads it from the folder you build in, not from --manifest-path.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

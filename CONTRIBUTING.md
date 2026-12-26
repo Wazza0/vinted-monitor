@@ -23,6 +23,14 @@ go test ./...
 go build ./...
 ```
 
+The desktop app needs Windows, [Rust](https://rustup.rs) and the Visual Studio C++ build tools:
+
+```bash
+go build -o bin/vinted-monitor.exe ./cmd/vinted-monitor
+cargo build --release --manifest-path desktop/Cargo.toml
+cargo test --manifest-path desktop/Cargo.toml -- --include-ignored
+```
+
 Tests must not touch the network. Use `httptest` servers, as the existing tests do.
 
 ## Layout
@@ -39,6 +47,7 @@ Tests must not touch the network. Use `httptest` servers, as the existing tests 
 | `internal/config` | Config file format |
 | `internal/webui` | HTTP API, with the dashboard in `assets/` |
 | `extension` | Chrome extension |
+| `desktop` | Windows desktop app, in Rust with GPUI |
 
 ## Dashboard code
 

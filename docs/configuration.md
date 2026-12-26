@@ -8,6 +8,7 @@ Anything marked *live* can also be changed in the dashboard without a restart, a
 - [Muting](#muting)
 - [Alert channels](#alert-channels)
 - [Polling](#polling)
+- [Direct or proxy](#direct-or-proxy)
 - [Dashboard](#dashboard)
 - [Other settings](#other-settings)
 - [Command-line flags](#command-line-flags)
@@ -148,6 +149,59 @@ Every channel also accepts `enabled` and `timeout` (default `8s`). Telegram acce
 
 `challenge_cooldown` (default `5m`, a top-level key) is how long a feed pauses after a verification challenge.
 
+## Direct or proxy
+
+*Live.* Direct mode polls from your own connection. Proxy mode spreads the same polls across a pool.
+
+```json
+"proxies": {
+  "mode": "proxy",
+  "urls": [
+    "http://user:pass@host:8000",
+    "socks5://host:1080"
+  ],
+  "market_urls": {
+    "fr": ["http://user:pass@fr-host:8000"]
+  },
+  "scale_interval": true,
+  "min_interval": "200ms"
+}
+```
+
+| `proxies` key | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `direct` | `direct` or `proxy`. If you leave it out, adding any proxy turns proxy mode on. Switching to `direct` keeps your list. |
+| `urls` | | The main pool, used by every market without its own. If it is empty, those markets poll directly. |
+| `market_urls` | | Pools for single markets, such as French proxies for `fr`. A market listed here uses only its own pool. |
+| `file` | | Text file with one proxy per line, added to `urls`. Lines starting with `#` are skipped. |
+| `scale_interval` | `true` | Poll faster as the pool grows. |
+| `min_interval` | `200ms` | Fastest a feed can go when scaling. At least `50ms`. |
+
+Proxies can be HTTP, HTTPS or SOCKS5, up to 500 in total:
+
+- `http://user:pass@host:port`
+- `https://user:pass@host:port`
+- `socks5://user:pass@host:port`
+- `host:port`
+- `host:port:user:pass`
+
+### Speed
+
+Polls take turns through the healthy proxies, so each proxy keeps to `pacing.interval` while the feed speeds up. With the default `2s`:
+
+| Healthy proxies | Feed polls every |
+| --- | --- |
+| 1 | 2 s |
+| 4 | 500 ms |
+| 10 or more | 200 ms |
+
+A proxy that keeps failing rests while the others carry on, and the feed slows to match.
+
+### Switching
+
+- Desktop app or dashboard: **Direct** or **Proxy**, no restart.
+- Command line: `-proxy-mode direct` or `-proxy-mode proxy`.
+
 ## Dashboard
 
 | `web_ui` key | Default | Meaning |
@@ -178,6 +232,9 @@ If `VINTED_HUB_EXT_SECRET` is set in the environment, the extension must send th
 | `-market`, `-brands`, `-keywords`, `-max-price`, `-per-page`, `-interval`, `-format` | Describe one watch without a config file. |
 | `-web`, `-web-addr ADDR` | Turn on the dashboard, optionally on another address. |
 | `-hub-data FILE` | Where to save deals, inventory and orders. |
+| `-proxy-mode MODE` | `direct` or `proxy`. |
+| `-proxy LIST` | Add proxies, separated by commas. Turns proxy mode on unless `-proxy-mode` says otherwise. |
+| `-proxy-file FILE` | Read proxies from a file. Turns proxy mode on in the same way. |
 | `-api-host`, `-max-catchup-pages`, `-cache-bust` | Override the matching setting. |
 | `-emit-initial` | Alert for listings already up at start. |
 | `-once` | Poll once and exit. The dashboard stays off. |

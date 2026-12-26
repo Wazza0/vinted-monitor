@@ -24,6 +24,8 @@ curl -s "http://127.0.0.1:8080/api/search?market=uk&q=arcteryx+beta&per_page=48"
 | `PUT /api/notifiers` | Replace all alert channels |
 | `POST /api/notifiers/test` | Send a test alert |
 | `PUT /api/pacing` | Change polling speed |
+| `PUT /api/proxies` | Replace the proxy settings. Send `keep_urls` and `keep_market_urls` as `true` to keep the saved lists. Pool health is in `GET /api/state` |
+| `POST /api/proxies/test` | Fetch one listing through a proxy. Takes `proxy_url` and `market`, or uses the first saved proxy |
 | `GET /api/search` | Search a market. Takes `market`, `q`, `price_from`, `price_to`, `currency`, `order`, `page` and `per_page` |
 | `GET /api/reference` | Known filter IDs and endpoints |
 

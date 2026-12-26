@@ -1,9 +1,6 @@
 <h1 align="center">vinted-monitor</h1>
 
-<p align="center">
-  Spot underpriced Vinted listings seconds after they go up, then track them from deal to sale.<br>
-  One Go binary, no dependencies, and everything stays on your machine.
-</p>
+<p align="center">Spot underpriced Vinted listings seconds after they go up, then track them from deal to sale.</p>
 
 <p align="center">
   <a href="https://github.com/Wazza0/vinted-monitor/actions/workflows/ci.yml"><img src="https://github.com/Wazza0/vinted-monitor/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
@@ -16,80 +13,100 @@
   <img src="docs/images/live-dark.png" alt="The Live page: feed health at the top, and a stream of new listings with estimated profit on each photo">
 </picture>
 
-## Try it in one minute
-
-The demo runs the full dashboard on made-up listings. It never contacts Vinted and saves nothing.
+## Demo
 
 ```bash
 go run ./cmd/demo
 ```
 
-Open <http://127.0.0.1:8085>.
+Open <http://127.0.0.1:8085>. Every listing is made up.
 
-## Run it for real
+## Windows
 
-You need [Go 1.24 or newer](https://go.dev/dl/).
+[Download the latest release](https://github.com/Wazza0/vinted-monitor/releases/latest)
+
+- **`vinted-monitor-desktop.exe`**: native GPUI app. Open it and the hub starts too.
+- **`vinted-monitor.exe`**: Web Hub in your browser.
+
+Keep both in one folder with your `config.json`. They share it, and the same `hub-data.json`.
+
+```powershell
+copy config.example.json config.json
+.\vinted-monitor.exe -config config.json
+```
+
+Open <http://127.0.0.1:8080>.
+
+## From source
+
+[Go 1.24](https://go.dev/dl/) or newer, on Windows, macOS or Linux.
 
 ```bash
 cp config.example.json config.json
 go run ./cmd/vinted-monitor -config config.json
 ```
 
-Open <http://127.0.0.1:8080>. Watches, alerts and polling speed can all be changed there while it runs, and changes are saved back to `config.json`.
+## Direct or proxy
 
-Or skip the config file:
+- **Direct**: your own connection. This is the default.
+- **Proxy pool**: HTTP, HTTPS and SOCKS5.
+- **Faster with every proxy**: polls are staggered across the pool. At 2 s each, 4 proxies poll every 500 ms.
+- **Per-market GeoIP**: French proxies for France, US proxies for the US.
+- **One click to switch** in the desktop app or Web Hub, or start with `-proxy-mode`.
 
 ```bash
-go run ./cmd/vinted-monitor -market uk -brands Nike -max-price 40 -web
+go run ./cmd/vinted-monitor -config config.json -proxy-mode proxy -proxy-file proxies.txt
 ```
 
-> [!IMPORTANT]
-> Automated polling can lead to rate limits (`429`) or verification challenges (`403`). vinted-monitor does not bypass bot protection, CAPTCHAs or rate limits: when Vinted pushes back, it pauses and slows down. Read Vinted's Terms of Service and `robots.txt` before running it continuously. This project is not affiliated with Vinted.
+## Find
 
-## What it does
+- Live stream across 28 markets
+- Estimated profit on every match with a resale price
+- Watch previews against the newest listings
+- Muted sellers and keywords
+- Telegram, Discord, Slack, webhook, desktop and sound alerts
 
-### Find
-
-- **Live stream** of new matches across 28 markets. It holds new listings back while you pause, scroll or hover, so cards never move under your cursor.
-- **Estimated profit on every match.** Give a watch a typical resale price and each listing shows its margin after buyer protection. Sort by it, or only get alerted above a minimum.
-- **Preview a watch** against the newest listings before you save it.
-- **Mute** sellers and keywords everywhere at once.
-- **Alerts** by Telegram, Discord, Slack, webhook, desktop notification or sound.
+<img src="docs/images/live-real.png" alt="Live UK Vinted feed at 184 ms edge latency with real listings streaming in">
 
 <img src="docs/images/watch-preview.png" alt="Creating a watch, with a preview showing that 14 of the 96 newest listings match">
 
-### Decide
+## Decide
 
-Open any listing to see what similar items are priced at, what you would make after postage, and three offers worth trying. Press <kbd>j</kbd> and <kbd>k</kbd> to move through the stream.
+- Asking prices of similar items
+- Profit after buyer protection and postage
+- Three offers worth trying
 
 <img src="docs/images/inspector.png" alt="A listing open beside the stream, with a profit calculator and a histogram of similar asking prices">
 
-### Sell
+## Sell
 
-- **Deals, inventory and orders**, with cost and profit carried from one to the next.
-- **Analytics**: profit over time, stock that has sat too long, and which watches actually make money.
-- **CSV export and full backup** in one click.
-- **Optional Chrome extension** that syncs your wardrobe, sales and inbox through your own logged-in tab. Cookies never leave the browser.
+- Deals, inventory and orders
+- Cost and profit carried from one to the next
+- Stock age, sell-through and your best watches
+- CSV export and full backup
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/analytics-light.png">
   <img src="docs/images/analytics-dark.png" alt="The Analytics page: profit, revenue, stock age and sell-through by category">
 </picture>
 
-## Documentation
+## Chrome extension
 
-| Page | What is in it |
-| --- | --- |
-| [Configuration](docs/configuration.md) | Watches, alert channels, muting, polling and command-line flags |
-| [Dashboard guide](docs/dashboard.md) | Every page, keyboard shortcuts, the extension, backups and security |
-| [HTTP API](docs/http-api.md) | Endpoints for your own scripts |
-| [How it works](docs/how-it-works.md) | Measured endpoints, caching, pacing and API quirks |
-| [Contributing](CONTRIBUTING.md) | Project layout and how to run the checks |
+- Syncs your wardrobe, sales and inbox
+- Runs in your own logged-in tab
+- Cookies stay in the browser
 
-## Security
+Download it from **Tools** in the Web Hub.
 
-The dashboard has no login, so it listens on `127.0.0.1` only. Don't expose it to a network without an authenticated reverse proxy in front. Report vulnerabilities [privately](SECURITY.md).
+## Docs
 
-## License
+- [Configuration](docs/configuration.md)
+- [Dashboard](docs/dashboard.md)
+- [HTTP API](docs/http-api.md)
+- [How it works](docs/how-it-works.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
+
+## Licence
 
 [MIT](LICENSE)

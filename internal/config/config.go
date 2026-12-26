@@ -36,6 +36,8 @@ const (
 	DefaultQueueSize         = 256
 	DefaultWebUIListen       = "127.0.0.1:8080"
 	DefaultWebUIHistorySize  = 200
+	DefaultProxyMinInterval  = 200 * time.Millisecond
+	MaxProxyEntries          = 500
 	MaxMuteEntries           = 500
 	MinMuteKeywordLength     = 2
 )
@@ -43,6 +45,11 @@ const (
 const (
 	APIHostModeEdge   = "edge"
 	APIHostModeMarket = "market"
+)
+
+const (
+	ProxyModeDirect = "direct"
+	ProxyModeProxy  = "proxy"
 )
 
 const (
@@ -82,10 +89,191 @@ type Config struct {
 	RefreshMargin     Duration         `json:"refresh_margin"`
 	ChallengeCooldown Duration         `json:"challenge_cooldown"`
 	Pacing            PacingConfig     `json:"pacing"`
+	Proxies           ProxyConfig      `json:"proxies,omitzero"`
 	Notifiers         []NotifierConfig `json:"notifiers"`
 	Watches           []WatchConfig    `json:"watches"`
 	Mute              MuteConfig       `json:"mute,omitzero"`
 	WebUI             WebUIConfig      `json:"web_ui,omitempty"`
+}
+
+// ProxyConfig configures optional HTTP/HTTPS/SOCKS5 proxy routing and pooling.
+type ProxyConfig struct {
+	// Mode selects "direct" (non-proxy) or "proxy" (route via URLs/File/MarketURLs).
+	// When unset, defaults to "proxy" if any proxy URLs/file are configured, else "direct".
+	Mode string `json:"mode,omitempty"`
+	// URLs is the default proxy pool applied to markets without a MarketURLs override.
+	// Supports http://, https://, socks5://, socks5h://, and host:port[:user:pass] shorthand.
+	URLs []string `json:"urls,omitempty"`
+	// MarketURLs maps market codes (e.g. "uk", "fr", "us") to market-specific proxy pools,
+	// enabling regional GeoIP routing alongside multi-proxy pacing.
+	MarketURLs map[string][]string `json:"market_urls,omitempty"`
+	// File optionally loads newline-separated proxies from a local text file (# comments ignored).
+	File string `json:"file,omitempty"`
+	// ScaleInterval divides the feed's poll interval by the number of healthy proxies so each
+	// individual proxy stays at pacing.interval while aggregate feed cadence scales linearly.
+	// Nil defaults to true when proxies are configured.
+	ScaleInterval *bool `json:"scale_interval,omitempty"`
+	// MinInterval is the aggregate floor when scaling interval across multiple proxies (default 200ms).
+	MinInterval Duration `json:"min_interval,omitempty"`
+}
+
+// EffectiveMode returns "proxy" or "direct".
+func (p ProxyConfig) EffectiveMode() string {
+	switch strings.ToLower(strings.TrimSpace(p.Mode)) {
+	case ProxyModeDirect:
+		return ProxyModeDirect
+	case ProxyModeProxy:
+		return ProxyModeProxy
+	}
+	if len(p.URLs) > 0 || len(p.MarketURLs) > 0 || strings.TrimSpace(p.File) != "" {
+		return ProxyModeProxy
+	}
+	return ProxyModeDirect
+}
+
+// EffectiveScaleInterval reports whether poll interval scales across healthy proxies (default true).
+func (p ProxyConfig) EffectiveScaleInterval() bool {
+	return p.ScaleInterval == nil || *p.ScaleInterval
+}
+
+// Normalize trims whitespace, normalizes market keys, and removes empty/duplicate entries.
+func (p ProxyConfig) Normalize() ProxyConfig {
+	cleanList := func(in []string) []string {
+		if len(in) == 0 {
+			return nil
+		}
+		out := make([]string, 0, len(in))
+		seen := make(map[string]struct{}, len(in))
+		for _, raw := range in {
+			s := strings.TrimSpace(raw)
+			if s == "" || strings.HasPrefix(s, "#") {
+				continue
+			}
+			if _, dup := seen[s]; dup {
+				continue
+			}
+			seen[s] = struct{}{}
+			out = append(out, s)
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+
+	out := ProxyConfig{
+		Mode:          strings.ToLower(strings.TrimSpace(p.Mode)),
+		URLs:          cleanList(p.URLs),
+		File:          strings.TrimSpace(p.File),
+		ScaleInterval: p.ScaleInterval,
+		MinInterval:   p.MinInterval,
+	}
+	if len(p.MarketURLs) > 0 {
+		m := make(map[string][]string, len(p.MarketURLs))
+		for k, list := range p.MarketURLs {
+			mk := strings.ToLower(strings.TrimSpace(k))
+			if mk == "" {
+				continue
+			}
+			if cleaned := cleanList(list); len(cleaned) > 0 {
+				m[mk] = cleaned
+			}
+		}
+		if len(m) > 0 {
+			out.MarketURLs = m
+		}
+	}
+	return out
+}
+
+// ResolveForMarket returns the effective proxy URL list for a given market code.
+// Returns nil when Mode is "direct" or no proxies are configured.
+func (p ProxyConfig) ResolveForMarket(marketCode string) ([]string, error) {
+	if p.EffectiveMode() == ProxyModeDirect {
+		return nil, nil
+	}
+	code := strings.ToLower(strings.TrimSpace(marketCode))
+	if list := p.MarketURLs[code]; len(list) > 0 {
+		return slices.Clone(list), nil
+	}
+	var combined []string
+	seen := make(map[string]struct{}, len(p.URLs))
+	appendUnique := func(raw string) {
+		s := strings.TrimSpace(raw)
+		if s == "" || strings.HasPrefix(s, "#") {
+			return
+		}
+		if _, dup := seen[s]; dup {
+			return
+		}
+		seen[s] = struct{}{}
+		combined = append(combined, s)
+	}
+	for _, raw := range p.URLs {
+		appendUnique(raw)
+	}
+	if filePath := strings.TrimSpace(p.File); filePath != "" {
+		rawBytes, err := os.ReadFile(filePath)
+		if err != nil {
+			return nil, fmt.Errorf("read proxy file %q: %w", filePath, err)
+		}
+		for _, line := range strings.Split(string(rawBytes), "\n") {
+			appendUnique(line)
+		}
+	}
+	return combined, nil
+}
+
+// Validate checks every configured proxy URL, market override key, file, and bounds.
+func (p ProxyConfig) Validate() error {
+	if p.Mode != "" && p.Mode != ProxyModeDirect && p.Mode != ProxyModeProxy {
+		return fmt.Errorf("proxies.mode must be %q or %q, got %q", ProxyModeDirect, ProxyModeProxy, p.Mode)
+	}
+	if p.MinInterval.Duration > 0 && p.MinInterval.Duration < 50*time.Millisecond {
+		return fmt.Errorf("proxies.min_interval must be >= 50ms, got %s", p.MinInterval.Duration)
+	}
+	total := 0
+	checkList := func(label string, list []string) error {
+		for _, raw := range list {
+			total++
+			if total > MaxProxyEntries {
+				return fmt.Errorf("proxies: at most %d proxy entries are allowed", MaxProxyEntries)
+			}
+			if _, err := vinted.ParseProxyURL(raw); err != nil {
+				return fmt.Errorf("%s: %w", label, err)
+			}
+		}
+		return nil
+	}
+	if err := checkList("proxies.urls", p.URLs); err != nil {
+		return err
+	}
+	if filePath := strings.TrimSpace(p.File); filePath != "" {
+		rawBytes, err := os.ReadFile(filePath)
+		if err != nil {
+			return fmt.Errorf("proxies.file %q: %w", filePath, err)
+		}
+		var fileLines []string
+		for _, line := range strings.Split(string(rawBytes), "\n") {
+			s := strings.TrimSpace(line)
+			if s == "" || strings.HasPrefix(s, "#") {
+				continue
+			}
+			fileLines = append(fileLines, s)
+		}
+		if err := checkList("proxies.file", fileLines); err != nil {
+			return err
+		}
+	}
+	for mk, list := range p.MarketURLs {
+		if _, err := vinted.LookupMarket(mk); err != nil {
+			return fmt.Errorf("proxies.market_urls[%q]: %w", mk, err)
+		}
+		if err := checkList("proxies.market_urls["+mk+"]", list); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MuteConfig hides sellers and keywords across every watch, before items reach
@@ -333,6 +521,17 @@ func (c *Config) ApplyDefaults() {
 		c.Watches[i].Query.Currency = strings.ToUpper(strings.TrimSpace(c.Watches[i].Query.Currency))
 	}
 	c.Mute = c.Mute.Normalize()
+	c.Proxies = c.Proxies.Normalize()
+	if c.Proxies.Mode == "" {
+		c.Proxies.Mode = c.Proxies.EffectiveMode()
+	}
+	if c.Proxies.MinInterval.Duration <= 0 {
+		c.Proxies.MinInterval.Duration = DefaultProxyMinInterval
+	}
+	if c.Proxies.ScaleInterval == nil {
+		v := true
+		c.Proxies.ScaleInterval = &v
+	}
 }
 
 // Validate checks config invariants and returns the first error found.
@@ -398,7 +597,10 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	return c.Mute.Validate()
+	if err := c.Mute.Validate(); err != nil {
+		return err
+	}
+	return c.Proxies.Validate()
 }
 
 // ResolvedURL returns URL directly or reads it from the configured env var.
@@ -483,6 +685,17 @@ func (c *Config) Clone() *Config {
 	}
 	cp.Mute.Sellers = slices.Clone(c.Mute.Sellers)
 	cp.Mute.Keywords = slices.Clone(c.Mute.Keywords)
+	cp.Proxies.URLs = slices.Clone(c.Proxies.URLs)
+	if c.Proxies.ScaleInterval != nil {
+		v := *c.Proxies.ScaleInterval
+		cp.Proxies.ScaleInterval = &v
+	}
+	if c.Proxies.MarketURLs != nil {
+		cp.Proxies.MarketURLs = maps.Clone(c.Proxies.MarketURLs)
+		for k, list := range cp.Proxies.MarketURLs {
+			cp.Proxies.MarketURLs[k] = slices.Clone(list)
+		}
+	}
 	if c.Notifiers != nil {
 		cp.Notifiers = make([]NotifierConfig, len(c.Notifiers))
 		for i, n := range c.Notifiers {

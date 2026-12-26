@@ -120,11 +120,14 @@ type FeedStatus struct {
 	DedupCapacity     int        `json:"dedup_capacity"`
 	MatchesTotal      int64      `json:"matches_total"`
 	MutedTotal        int64      `json:"muted_total,omitempty"`
+	ProxiesTotal      int        `json:"proxies_total,omitempty"`
+	ProxiesHealthy    int        `json:"proxies_healthy,omitempty"`
 	CooldownUntil     *time.Time `json:"cooldown_until,omitempty"`
 }
 
 type activeFeed struct {
-	client *vinted.Client
+	poolMu sync.RWMutex
+	pool   *vinted.ClientPool
 	pacer  *Pacer
 
 	rulesMu sync.RWMutex
@@ -148,12 +151,19 @@ type activeFeed struct {
 
 // Runner coordinates one goroutine per consolidated upstream feed.
 type Runner struct {
-	logger  *slog.Logger
-	emitter Emitter
-	factory ClientFactory
+	logger        *slog.Logger
+	emitter       Emitter
+	customFactory ClientFactory
+
+	clientUserAgent     string
+	clientTimeout       time.Duration
+	clientRefreshMargin time.Duration
+	clientUseEdge       bool
+	sharedTransport     *http.Transport
 
 	settingsMu        sync.RWMutex
 	pacing            config.PacingConfig
+	proxies           config.ProxyConfig
 	challengeCooldown time.Duration
 	dedupCapacity     int
 	emitInitial       bool
@@ -166,30 +176,13 @@ type Runner struct {
 	wg       sync.WaitGroup
 	order    []string
 	active   map[string]*activeFeed
-	clients  map[string]*vinted.Client
+	pools    map[string]*vinted.ClientPool
 }
 
-// NewRunner validates markets, consolidates shareable feeds, and builds per-market clients.
+// NewRunner validates markets, consolidates shareable feeds, and builds per-market client pools.
 func NewRunner(cfg *config.Config, emitter Emitter, logger *slog.Logger, factory ClientFactory) (*Runner, error) {
 	if logger == nil {
 		logger = slog.Default()
-	}
-	if factory == nil {
-		userAgent := cfg.UserAgent
-		timeout := cfg.RequestTimeout.Duration
-		margin := cfg.RefreshMargin.Duration
-		useEdge := cfg.APIHostMode == config.APIHostModeEdge
-		sharedTransport := vinted.NewDefaultTransport()
-		factory = func(m vinted.Market) (*vinted.Client, error) {
-			return vinted.NewClient(vinted.ClientConfig{
-				Market:        m,
-				UserAgent:     userAgent,
-				Timeout:       timeout,
-				RefreshMargin: margin,
-				UseEdge:       useEdge,
-				Transport:     sharedTransport,
-			})
-		}
 	}
 
 	feeds, err := BuildFeeds(cfg.Watches)
@@ -197,37 +190,65 @@ func NewRunner(cfg *config.Config, emitter Emitter, logger *slog.Logger, factory
 		return nil, err
 	}
 
-	clients := make(map[string]*vinted.Client)
-	for _, f := range feeds {
-		if _, exists := clients[f.Market.Code]; exists {
-			continue
-		}
-		client, err := factory(f.Market)
-		if err != nil {
-			return nil, fmt.Errorf("create client for %q: %w", f.Market.Code, err)
-		}
-		clients[f.Market.Code] = client
-	}
-
 	r := &Runner{
-		logger:            logger,
-		emitter:           emitter,
-		factory:           factory,
-		pacing:            cfg.Pacing,
-		challengeCooldown: cfg.ChallengeCooldown.Duration,
-		dedupCapacity:     cfg.DedupCapacity,
-		emitInitial:       cfg.EmitInitial,
-		order:             make([]string, 0, len(feeds)),
-		active:            make(map[string]*activeFeed, len(feeds)),
-		clients:           clients,
+		logger:              logger,
+		emitter:             emitter,
+		customFactory:       factory,
+		clientUserAgent:     cfg.UserAgent,
+		clientTimeout:       cfg.RequestTimeout.Duration,
+		clientRefreshMargin: cfg.RefreshMargin.Duration,
+		clientUseEdge:       cfg.APIHostMode == config.APIHostModeEdge,
+		sharedTransport:     vinted.NewDefaultTransport(),
+		pacing:              cfg.Pacing,
+		proxies:             cfg.Proxies,
+		challengeCooldown:   cfg.ChallengeCooldown.Duration,
+		dedupCapacity:       cfg.DedupCapacity,
+		emitInitial:         cfg.EmitInitial,
+		order:               make([]string, 0, len(feeds)),
+		active:              make(map[string]*activeFeed, len(feeds)),
+		pools:               make(map[string]*vinted.ClientPool),
 	}
 	r.ReloadMute(cfg.Mute)
 
 	for _, f := range feeds {
+		if _, exists := r.pools[f.Market.Code]; exists {
+			continue
+		}
+		pool, err := r.buildPool(f.Market, cfg.Proxies)
+		if err != nil {
+			return nil, fmt.Errorf("create client pool for %q: %w", f.Market.Code, err)
+		}
+		r.pools[f.Market.Code] = pool
+	}
+
+	for _, f := range feeds {
 		r.order = append(r.order, f.Key)
-		r.active[f.Key] = r.newActiveFeed(f, clients[f.Market.Code], cfg.Pacing, cfg.DedupCapacity)
+		r.active[f.Key] = r.newActiveFeed(f, r.pools[f.Market.Code], cfg.Pacing, cfg.DedupCapacity)
 	}
 	return r, nil
+}
+
+func (r *Runner) buildPool(m vinted.Market, proxies config.ProxyConfig) (*vinted.ClientPool, error) {
+	if r.customFactory != nil {
+		client, err := r.customFactory(m)
+		if err != nil {
+			return nil, err
+		}
+		return vinted.NewSingleClientPool(client), nil
+	}
+	baseCfg := vinted.ClientConfig{
+		Market:        m,
+		UserAgent:     r.clientUserAgent,
+		Timeout:       r.clientTimeout,
+		RefreshMargin: r.clientRefreshMargin,
+		UseEdge:       r.clientUseEdge,
+		Transport:     r.sharedTransport,
+	}
+	proxyURLs, err := proxies.ResolveForMarket(m.Code)
+	if err != nil {
+		return nil, err
+	}
+	return vinted.NewProxyClientPool(baseCfg, proxyURLs)
 }
 
 // BuildFeeds merges all broad watches per market onto one shared feed (using max per_page)
@@ -306,32 +327,82 @@ func (r *Runner) SearchCatalog(ctx context.Context, marketCode string, encodedQu
 		return nil, err
 	}
 
+	_, challengeCooldown, _, _, proxies := r.snapshotAllSettings()
 	r.feedsMu.Lock()
-	client, exists := r.clients[market.Code]
+	pool, exists := r.pools[market.Code]
 	if !exists {
-		client, err = r.factory(market)
+		pool, err = r.buildPool(market, proxies)
 		if err != nil {
 			r.feedsMu.Unlock()
-			return nil, fmt.Errorf("create client for %q: %w", market.Code, err)
+			return nil, fmt.Errorf("create client pool for %q: %w", market.Code, err)
 		}
-		r.clients[market.Code] = client
+		r.pools[market.Code] = pool
 	}
 	r.feedsMu.Unlock()
 
-	resp, metrics, err := client.FetchCatalogDetailed(ctx, encodedQuery)
+	resp, metrics, _, err := pool.FetchCatalogDetailed(ctx, encodedQuery, challengeCooldown)
 	if err != nil {
 		return &SearchResult{
 			Market:   market,
-			Endpoint: client.CatalogEndpoint(),
+			Endpoint: pool.CatalogEndpoint(),
 			Metrics:  metrics,
 		}, err
 	}
 	return &SearchResult{
 		Market:   market,
-		Endpoint: client.CatalogEndpoint(),
+		Endpoint: pool.CatalogEndpoint(),
 		Response: resp,
 		Metrics:  metrics,
 	}, nil
+}
+
+// ProxyStatus returns live per-market proxy pool telemetry for all initialized markets.
+func (r *Runner) ProxyStatus() map[string]vinted.PoolStatus {
+	r.feedsMu.Lock()
+	defer r.feedsMu.Unlock()
+	out := make(map[string]vinted.PoolStatus, len(r.pools))
+	for mk, pool := range r.pools {
+		out[mk] = pool.Status()
+	}
+	return out
+}
+
+// ReloadProxies validates and swaps proxy pools live across all markets without
+// restarting feed goroutines or dropping SeenSet deduplication state.
+func (r *Runner) ReloadProxies(proxies config.ProxyConfig) error {
+	if err := proxies.Validate(); err != nil {
+		return err
+	}
+
+	r.feedsMu.Lock()
+	defer r.feedsMu.Unlock()
+
+	nextPools := make(map[string]*vinted.ClientPool, len(r.pools))
+	for mk, oldPool := range r.pools {
+		pool, err := r.buildPool(oldPool.Market(), proxies)
+		if err != nil {
+			return fmt.Errorf("reload proxies for %q: %w", mk, err)
+		}
+		nextPools[mk] = pool
+	}
+
+	r.settingsMu.Lock()
+	r.proxies = proxies
+	r.settingsMu.Unlock()
+
+	oldPools := r.pools
+	r.pools = nextPools
+
+	for _, af := range r.active {
+		feed := af.feedSnapshot()
+		if pool, ok := nextPools[feed.Market.Code]; ok {
+			af.setPool(pool)
+		}
+	}
+	for _, old := range oldPools {
+		old.CloseIdleConnections()
+	}
+	return nil
 }
 
 // Status returns a race-safe telemetry snapshot for every active feed.
@@ -408,18 +479,18 @@ func (r *Runner) ReloadWatches(watches []config.WatchConfig) error {
 	r.feedsMu.Lock()
 	defer r.feedsMu.Unlock()
 
+	pacing, _, dedupCap, _, proxies := r.snapshotAllSettings()
 	for _, f := range feeds {
-		if _, exists := r.clients[f.Market.Code]; exists {
+		if _, exists := r.pools[f.Market.Code]; exists {
 			continue
 		}
-		client, err := r.factory(f.Market)
+		pool, err := r.buildPool(f.Market, proxies)
 		if err != nil {
-			return fmt.Errorf("create client for %q: %w", f.Market.Code, err)
+			return fmt.Errorf("create client pool for %q: %w", f.Market.Code, err)
 		}
-		r.clients[f.Market.Code] = client
+		r.pools[f.Market.Code] = pool
 	}
 
-	pacing, _, dedupCap, _ := r.snapshotSettings()
 	nextActive := make(map[string]*activeFeed, len(feeds))
 	nextOrder := make([]string, 0, len(feeds))
 	reused := make(map[string]struct{}, len(feeds))
@@ -433,7 +504,7 @@ func (r *Runner) ReloadWatches(watches []config.WatchConfig) error {
 			reused[f.Key] = struct{}{}
 			continue
 		}
-		af := r.newActiveFeed(f, r.clients[f.Market.Code], pacing, dedupCap)
+		af := r.newActiveFeed(f, r.pools[f.Market.Code], pacing, dedupCap)
 		nextActive[f.Key] = af
 		if r.runCtx != nil && !r.stopping && r.runCtx.Err() == nil {
 			toStart = append(toStart, af)
@@ -528,7 +599,7 @@ func (r *Runner) startFeedLocked(af *activeFeed) {
 
 func (r *Runner) newActiveFeed(
 	feed Feed,
-	client *vinted.Client,
+	pool *vinted.ClientPool,
 	pacing config.PacingConfig,
 	dedupCap int,
 ) *activeFeed {
@@ -539,8 +610,13 @@ func (r *Runner) newActiveFeed(
 		pacing.StepDownAfter,
 	)
 	snap := pacer.Snapshot()
+	proxiesTotal, proxiesHealthy := 0, 0
+	if pool.IsProxied() {
+		proxiesTotal = pool.Size()
+		proxiesHealthy = pool.HealthyCount()
+	}
 	return &activeFeed{
-		client:        client,
+		pool:          pool,
 		pacer:         pacer,
 		feed:          cloneFeed(feed),
 		activePerPage: feed.PerPage,
@@ -548,7 +624,7 @@ func (r *Runner) newActiveFeed(
 		status: FeedStatus{
 			Key:               feed.Key,
 			Market:            feed.Market.Code,
-			Endpoint:          client.CatalogEndpoint(),
+			Endpoint:          pool.CatalogEndpoint(),
 			Query:             feed.Query,
 			ConfiguredPerPage: feed.PerPage,
 			ActivePerPage:     feed.PerPage,
@@ -559,6 +635,8 @@ func (r *Runner) newActiveFeed(
 			CeilingIntervalMS: snap.Ceiling.Milliseconds(),
 			OKStreak:          snap.OKStreak,
 			DedupCapacity:     dedupCap,
+			ProxiesTotal:      proxiesTotal,
+			ProxiesHealthy:    proxiesHealthy,
 		},
 	}
 }
@@ -567,6 +645,12 @@ func (r *Runner) snapshotSettings() (config.PacingConfig, time.Duration, int, bo
 	r.settingsMu.RLock()
 	defer r.settingsMu.RUnlock()
 	return r.pacing, r.challengeCooldown, r.dedupCapacity, r.emitInitial
+}
+
+func (r *Runner) snapshotAllSettings() (config.PacingConfig, time.Duration, int, bool, config.ProxyConfig) {
+	r.settingsMu.RLock()
+	defer r.settingsMu.RUnlock()
+	return r.pacing, r.challengeCooldown, r.dedupCapacity, r.emitInitial, r.proxies
 }
 
 func (r *Runner) runFeed(ctx context.Context, af *activeFeed) {
@@ -589,11 +673,17 @@ func (r *Runner) runFeed(ctx context.Context, af *activeFeed) {
 			return
 		}
 
-		pacing, challengeCooldown, currentDedupCap, _ := r.snapshotSettings()
+		pacing, challengeCooldown, currentDedupCap, _, proxies := r.snapshotAllSettings()
 		pollStart := time.Now()
 		metrics, wait, err := r.pollOnce(ctx, af, seen, emit, pacing, currentDedupCap)
+		pool := af.getPool()
 		if err == nil {
 			emit = true // Always emit after the initial seeding cycle.
+			if pool.IsProxied() && proxies.EffectiveScaleInterval() {
+				if healthy := pool.HealthyCount(); healthy > 1 {
+					wait = scaleWaitForProxies(wait, healthy, proxies.MinInterval.Duration)
+				}
+			}
 			wait = adjustWaitForElapsed(wait, time.Since(pollStart))
 			r.logger.Debug("poll ok",
 				"feed", initFeed.Key,
@@ -604,33 +694,47 @@ func (r *Runner) runFeed(ctx context.Context, af *activeFeed) {
 			if ctx.Err() != nil {
 				return
 			}
-			var chErr *vinted.ChallengeError
-			var apiErr *vinted.APIError
-			switch {
-			case errors.As(err, &chErr):
-				wait = challengeCooldown
-				if wait > 0 {
-					until := time.Now().UTC().Add(wait)
-					af.setCooldownUntil(&until)
+			// If this pool has other healthy proxies, fail over cleanly without stalling the whole feed.
+			if canFailOver(pool) {
+				wait = min(wait, 250*time.Millisecond)
+				if wait <= 0 {
+					wait = 250 * time.Millisecond
 				}
-				r.logger.Warn("verification challenge detected; cooling down feed",
+				r.logger.Warn("proxy slot failed; failing over to remaining healthy proxies",
 					"feed", initFeed.Key,
-					"status", chErr.StatusCode,
-					"cooldown", wait.String(),
-				)
-			case errors.As(err, &apiErr):
-				r.logger.Warn("poll throttled or failed; backing off",
-					"feed", initFeed.Key,
-					"status", apiErr.StatusCode,
-					"backoff", wait.String(),
-					"error", apiErr.Message,
-				)
-			default:
-				r.logger.Warn("poll error; backing off",
-					"feed", initFeed.Key,
-					"backoff", wait.String(),
+					"healthy_proxies", pool.HealthyCount(),
+					"total_proxies", pool.Size(),
 					"error", err.Error(),
 				)
+			} else {
+				var chErr *vinted.ChallengeError
+				var apiErr *vinted.APIError
+				switch {
+				case errors.As(err, &chErr):
+					wait = challengeCooldown
+					if wait > 0 {
+						until := time.Now().UTC().Add(wait)
+						af.setCooldownUntil(&until)
+					}
+					r.logger.Warn("verification challenge detected; cooling down feed",
+						"feed", initFeed.Key,
+						"status", chErr.StatusCode,
+						"cooldown", wait.String(),
+					)
+				case errors.As(err, &apiErr):
+					r.logger.Warn("poll throttled or failed; backing off",
+						"feed", initFeed.Key,
+						"status", apiErr.StatusCode,
+						"backoff", wait.String(),
+						"error", apiErr.Message,
+					)
+				default:
+					r.logger.Warn("poll error; backing off",
+						"feed", initFeed.Key,
+						"backoff", wait.String(),
+						"error", err.Error(),
+					)
+				}
 			}
 		}
 
@@ -686,7 +790,9 @@ func (r *Runner) pollOnce(
 		query = withCacheBust(query, bustSeq)
 	}
 
-	resp, metrics, err := af.client.FetchCatalogDetailed(ctx, query)
+	pool := af.getPool()
+	_, challengeCooldown, _, _, proxies := r.snapshotAllSettings()
+	resp, metrics, slotIdx, err := pool.FetchCatalogDetailed(ctx, query, challengeCooldown)
 	now := time.Now().UTC()
 
 	var (
@@ -733,7 +839,7 @@ func (r *Runner) pollOnce(
 					break
 				}
 				catchupQuery := withPageAndTime(query, page, resp.Pagination.Time)
-				pResp, pMetrics, pErr := af.client.FetchCatalogDetailed(ctx, catchupQuery)
+				pResp, pMetrics, pErr := pool.FetchOnSlot(ctx, slotIdx, catchupQuery, challengeCooldown)
 				if pErr != nil {
 					var chErr *vinted.ChallengeError
 					var apiErr *vinted.APIError
@@ -765,7 +871,7 @@ func (r *Runner) pollOnce(
 
 		// Walk oldest-to-newest across all collected pages so alerts arrive in publication order.
 		if emit && len(collected) > 0 {
-			webBase := af.client.WebBaseURL()
+			webBase := pool.WebBaseURL()
 			mute := r.mute.Load()
 			for i := len(collected) - 1; i >= 0; i-- {
 				it := collected[i]
@@ -800,6 +906,9 @@ func (r *Runner) pollOnce(
 
 	if err != nil {
 		errText = err.Error()
+		// When other healthy proxies remain in the pool, keep the global pacer steady
+		// because the failing slot is already isolated in its own cooldown.
+		failoverAvailable := canFailOver(pool)
 		var chErr *vinted.ChallengeError
 		var apiErr *vinted.APIError
 		switch {
@@ -811,23 +920,40 @@ func (r *Runner) pollOnce(
 			} else {
 				statusLabel = "error"
 			}
-			wait = af.pacer.OnThrottle(apiErr.RetryAfter)
-			if apiErr.StatusCode == http.StatusNotFound {
-				wait = pacing.MaxInterval.Duration
-			}
-			if apiErr.RetryAfter > 0 && wait > 0 {
-				until := now.Add(wait)
-				cooldownUntil = &until
+			if failoverAvailable {
+				wait = 250 * time.Millisecond
+			} else {
+				wait = af.pacer.OnThrottle(apiErr.RetryAfter)
+				if apiErr.StatusCode == http.StatusNotFound {
+					wait = pacing.MaxInterval.Duration
+				}
+				if apiErr.RetryAfter > 0 && wait > 0 {
+					until := now.Add(wait)
+					cooldownUntil = &until
+				}
 			}
 		default:
 			statusLabel = "error"
-			wait = af.pacer.OnThrottle(0)
+			if failoverAvailable {
+				wait = 250 * time.Millisecond
+			} else {
+				wait = af.pacer.OnThrottle(0)
+			}
 		}
 	}
 
 	pacerSnap := af.pacer.Snapshot()
 	dedupSize := seen.Len()
-	endpoint := af.client.CatalogEndpoint()
+	endpoint := pool.CatalogEndpoint()
+	effectiveCurrent := pacerSnap.Current
+	proxiesTotal, proxiesHealthy := 0, 0
+	if pool.IsProxied() {
+		proxiesTotal = pool.Size()
+		proxiesHealthy = pool.HealthyCount()
+		if proxies.EffectiveScaleInterval() && proxiesHealthy > 1 {
+			effectiveCurrent = scaleWaitForProxies(effectiveCurrent, proxiesHealthy, proxies.MinInterval.Duration)
+		}
+	}
 
 	af.statusMu.Lock()
 	if err == nil {
@@ -905,7 +1031,7 @@ func (r *Runner) pollOnce(
 	af.status.LastResponseBytes = metrics.ResponseBytes
 	af.status.LastItemsFetched = itemsFetched
 	af.status.LastNewItems = newItems
-	af.status.CurrentIntervalMS = pacerSnap.Current.Milliseconds()
+	af.status.CurrentIntervalMS = effectiveCurrent.Milliseconds()
 	af.status.FloorIntervalMS = pacerSnap.Floor.Milliseconds()
 	af.status.CeilingIntervalMS = pacerSnap.Ceiling.Milliseconds()
 	af.status.OKStreak = pacerSnap.OKStreak
@@ -915,10 +1041,35 @@ func (r *Runner) pollOnce(
 	af.status.DedupCapacity = dedupCap
 	af.status.MatchesTotal += matchesEmitted
 	af.status.MutedTotal += mutedItems
+	af.status.ProxiesTotal = proxiesTotal
+	af.status.ProxiesHealthy = proxiesHealthy
 	af.status.CooldownUntil = cooldownUntil
 	af.statusMu.Unlock()
 
 	return metrics, wait, err
+}
+
+func (af *activeFeed) getPool() *vinted.ClientPool {
+	af.poolMu.RLock()
+	defer af.poolMu.RUnlock()
+	return af.pool
+}
+
+func (af *activeFeed) setPool(pool *vinted.ClientPool) {
+	af.poolMu.Lock()
+	af.pool = pool
+	af.poolMu.Unlock()
+
+	af.statusMu.Lock()
+	af.status.Endpoint = pool.CatalogEndpoint()
+	if pool.IsProxied() {
+		af.status.ProxiesTotal = pool.Size()
+		af.status.ProxiesHealthy = pool.HealthyCount()
+	} else {
+		af.status.ProxiesTotal = 0
+		af.status.ProxiesHealthy = 0
+	}
+	af.statusMu.Unlock()
 }
 
 func (af *activeFeed) configuredPerPage() int {
@@ -1042,6 +1193,32 @@ func withCacheBust(rawQuery string, seq uint64) string {
 		}
 	}
 	return values.Encode()
+}
+
+// canFailOver reports whether a failed proxy is resting while another can take over.
+// A lone proxy never rests, so its feed has to back off as a direct one does.
+func canFailOver(pool *vinted.ClientPool) bool {
+	healthy := pool.HealthyCount()
+	return pool.IsProxied() && healthy > 0 && healthy < pool.Size()
+}
+
+// scaleWaitForProxies divides the per-IP interval by the count of healthy proxies
+// so each individual IP stays at pacing.interval while aggregate speed scales up.
+func scaleWaitForProxies(base time.Duration, healthyProxies int, minFloor time.Duration) time.Duration {
+	if healthyProxies <= 1 || base <= 0 {
+		return base
+	}
+	if minFloor <= 0 {
+		minFloor = config.DefaultProxyMinInterval
+	}
+	scaled := base / time.Duration(healthyProxies)
+	if scaled < minFloor {
+		if base < minFloor {
+			return base
+		}
+		return minFloor
+	}
+	return scaled
 }
 
 // adjustWaitForElapsed subtracts successful poll duration from the next sleep

@@ -150,6 +150,36 @@
             <div class="form-actions"><button class="btn btn-primary" type="submit">Apply</button></div>
           </form>
         </details>
+
+        <details class="panel" id="proxies-panel">
+          <summary><svg class="icon chevron"><use href="/assets/icons.svg#chevron"/></svg><h2>Proxies</h2><span class="muted" id="proxies-summary">Direct mode</span></summary>
+          <form id="proxies-form" class="form panel-body">
+            <div class="fields">
+              <label class="field"><span>Mode</span>
+                <select id="proxy-mode">
+                  <option value="direct">Direct (no proxies)</option>
+                  <option value="proxy">Proxy pool</option>
+                </select>
+              </label>
+              <label class="field"><span>Min scaled interval</span><input type="text" id="proxy-min-interval" placeholder="200ms" required></label>
+              <label class="field"><span>Proxy file</span><input type="text" id="proxy-file" placeholder="Optional path to proxies.txt"></label>
+            </div>
+            <label class="switch-row"><span>Scale poll speed across healthy proxies</span><input type="checkbox" class="switch" id="proxy-scale"></label>
+            <div id="proxies-saved" class="chips"></div>
+            <label class="field"><span>Proxies (one per line)</span>
+              <textarea id="proxy-urls" rows="4" placeholder="http://user:pass@host:port&#10;socks5://user:pass@host:port&#10;host:port:user:pass"></textarea>
+            </label>
+            <label class="field"><span>Per-market overrides</span>
+              <textarea id="proxy-market-urls" rows="2" placeholder="fr=http://user:pass@fr-host:port&#10;us=socks5://user:pass@us-host:port"></textarea>
+            </label>
+            <div class="form-actions">
+              <button type="button" id="btn-proxy-test" class="btn">Test proxy</button>
+              <button type="button" id="btn-proxy-clear" class="btn">Clear saved</button>
+              <button class="btn btn-primary" type="submit">Apply</button>
+            </div>
+            <div id="proxy-test-result" class="result" role="status" hidden></div>
+          </form>
+        </details>
       </section>
 
       <!-- Search -->

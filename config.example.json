@@ -16,6 +16,12 @@
     "max_catchup_pages": 2,
     "cache_bust": true
   },
+  "proxies": {
+    "mode": "direct",
+    "scale_interval": true,
+    "min_interval": "200ms",
+    "urls": []
+  },
   "web_ui": {
     "enabled": true,
     "listen": "127.0.0.1:8080",

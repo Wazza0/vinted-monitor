@@ -47,6 +47,9 @@ func run(
 		configPath      = fs.String("config", "", "path to JSON config file")
 		market          = fs.String("market", "uk", "market code for flag-only mode (e.g. uk, fr, de, us)")
 		apiHost         = fs.String("api-host", "", "catalogue API host mode: edge (api.edge.vinted.com) or market (api.<domain>)")
+		proxyMode       = fs.String("proxy-mode", "", "connection mode: direct (non-proxy) or proxy")
+		proxyCSV        = fs.String("proxy", "", "comma-separated HTTP/HTTPS/SOCKS5 proxy URLs (supports host:port:user:pass)")
+		proxyFile       = fs.String("proxy-file", "", "path to newline-separated proxy list file")
 		perPage         = fs.Int("per-page", config.DefaultPerPage, "items per request (max 96)")
 		interval        = fs.Duration("interval", config.DefaultInterval, "target poll interval per feed")
 		maxCatchupPages = fs.Int("max-catchup-pages", -1, "extra aligned pages via pagination.time when page 1 saturates (0-5; -1 keeps default)")
@@ -91,6 +94,22 @@ func run(
 	if trimmed := strings.TrimSpace(*apiHost); trimmed != "" {
 		cfg.APIHostMode = strings.ToLower(trimmed)
 	}
+	if list := splitCSV(*proxyCSV); len(list) > 0 {
+		cfg.Proxies.URLs = append(cfg.Proxies.URLs, list...)
+		if strings.TrimSpace(*proxyMode) == "" {
+			cfg.Proxies.Mode = config.ProxyModeProxy
+		}
+	}
+	if trimmed := strings.TrimSpace(*proxyFile); trimmed != "" {
+		cfg.Proxies.File = trimmed
+		if strings.TrimSpace(*proxyMode) == "" {
+			cfg.Proxies.Mode = config.ProxyModeProxy
+		}
+	}
+	if trimmed := strings.TrimSpace(*proxyMode); trimmed != "" {
+		cfg.Proxies.Mode = strings.ToLower(trimmed)
+	}
+	cfg.Proxies = cfg.Proxies.Normalize()
 	if *maxCatchupPages >= 0 {
 		v := *maxCatchupPages
 		cfg.Pacing.MaxCatchupPages = &v

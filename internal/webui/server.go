@@ -59,6 +59,13 @@ type MuteController interface {
 	ReloadMute(mute config.MuteConfig)
 }
 
+// ProxyController is optionally implemented by runners that support live proxy
+// pool reloading and per-market proxy telemetry.
+type ProxyController interface {
+	ReloadProxies(proxies config.ProxyConfig) error
+	ProxyStatus() map[string]vinted.PoolStatus
+}
+
 // ServerOptions configures a Web UI server instance.
 type ServerOptions struct {
 	Config     *config.Config
@@ -188,6 +195,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/notifiers", s.handlePutNotifiers)
 	s.mux.HandleFunc("POST /api/notifiers/test", s.handleTestNotifier)
 	s.mux.HandleFunc("PUT /api/pacing", s.handlePutPacing)
+	s.mux.HandleFunc("PUT /api/proxies", s.handlePutProxies)
+	s.mux.HandleFunc("POST /api/proxies/test", s.handleTestProxy)
 }
 
 func (s *Server) csrfMiddleware(next http.Handler) http.Handler {
@@ -316,6 +325,11 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	var proxyPools map[string]vinted.PoolStatus
+	if pc, ok := s.runner.(ProxyController); ok {
+		proxyPools = pc.ProxyStatus()
+	}
+
 	_, queueStats := s.hub.ListQueue("")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"started_at":         s.startedAt,
@@ -329,6 +343,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"pacing":             cfg.Pacing,
 		"challenge_cooldown": cfg.ChallengeCooldown,
 		"feeds":              feeds,
+		"proxy_pools":        proxyPools,
 		"notifier_dropped":   dropped,
 		"total_matches":      s.history.Total(),
 		"extension":          s.hub.ExtensionStatus(),
@@ -440,10 +455,21 @@ type sanitizedNotifier struct {
 	Timeout            config.Duration `json:"timeout,omitempty"`
 }
 
+type sanitizedProxies struct {
+	Mode             string              `json:"mode"`
+	URLsMasked       []string            `json:"urls_masked,omitempty"`
+	MarketURLsMasked map[string][]string `json:"market_urls_masked,omitempty"`
+	Count            int                 `json:"count"`
+	File             string              `json:"file,omitempty"`
+	ScaleInterval    bool                `json:"scale_interval"`
+	MinInterval      config.Duration     `json:"min_interval"`
+}
+
 type sanitizedConfigResponse struct {
 	Watches           []sanitizedWatch    `json:"watches"`
 	Notifiers         []sanitizedNotifier `json:"notifiers"`
 	Pacing            config.PacingConfig `json:"pacing"`
+	Proxies           sanitizedProxies    `json:"proxies"`
 	ChallengeCooldown config.Duration     `json:"challenge_cooldown"`
 	EmitInitial       bool                `json:"emit_initial"`
 	Mute              config.MuteConfig   `json:"mute"`
@@ -496,11 +522,40 @@ func buildSanitizedConfig(cfg *config.Config) sanitizedConfigResponse {
 		Watches:           watches,
 		Notifiers:         notifiers,
 		Pacing:            cfg.Pacing,
+		Proxies:           buildSanitizedProxies(cfg.Proxies),
 		ChallengeCooldown: cfg.ChallengeCooldown,
 		EmitInitial:       cfg.EmitInitial,
 		Mute:              cfg.Mute,
 		WebUI:             cfg.WebUI,
 	}
+}
+
+func buildSanitizedProxies(p config.ProxyConfig) sanitizedProxies {
+	out := sanitizedProxies{
+		Mode:          p.EffectiveMode(),
+		File:          p.File,
+		ScaleInterval: p.EffectiveScaleInterval(),
+		MinInterval:   p.MinInterval,
+	}
+	if len(p.URLs) > 0 {
+		out.URLsMasked = make([]string, len(p.URLs))
+		for i, raw := range p.URLs {
+			out.URLsMasked[i] = vinted.RedactProxyURL(raw)
+		}
+		out.Count += len(p.URLs)
+	}
+	if len(p.MarketURLs) > 0 {
+		out.MarketURLsMasked = make(map[string][]string, len(p.MarketURLs))
+		for mk, list := range p.MarketURLs {
+			masked := make([]string, len(list))
+			for i, raw := range list {
+				masked[i] = vinted.RedactProxyURL(raw)
+			}
+			out.MarketURLsMasked[mk] = masked
+			out.Count += len(list)
+		}
+	}
+	return out
 }
 
 func maskURLPreview(raw string) string {

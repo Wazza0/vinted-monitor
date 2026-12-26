@@ -42,3 +42,19 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build ./...
+
+  desktop:
+    name: Windows desktop app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --no-self-update
+      - run: cargo fmt --check --manifest-path desktop/Cargo.toml
+      - run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+      - run: go build -o bin/vinted-monitor.exe ./cmd/vinted-monitor
+      - run: cargo test --release --locked --manifest-path desktop/Cargo.toml -- --include-ignored
